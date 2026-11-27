@@ -41,12 +41,15 @@ def _calls(log):
 
 
 def _args(tmp_path, name=PREFIX + "test", cap_min=0.06, done=None, grace_min=0.03, pod_id="pod-aaaa1111", poll=0.05, extra=()):
-    """A valid arming against a stand-in volume at <tmp>/volume.  `extra` can override any option (argparse keeps the LAST value)."""
+    """A valid arming against a stand-in volume at <tmp>/volume.  `extra` can override any option (argparse keeps the LAST value).
+    --confirm-minutes 0: the process ends at the first stop that runpodctl reports as done.  (Its default is forever: a fake runpodctl
+    stops nothing, so with the default every one of these tests would run until killed.  The tests of the default pass their own.)"""
     vol = tmp_path / "volume"
     return ["--name", name, "--prefix", PREFIX, "--cap-minutes", str(cap_min), "--volume", str(vol),
             "--done-file", str(done if done else tmp_path / "logs" / "DONE"),                 # off the volume: the default situation
             "--save-to", str(vol / "rescue"),                                                # on the volume
-            "--grace-minutes", str(grace_min), "--poll-seconds", str(poll), "--log", str(tmp_path / "stop.log"), "--pod-id", pod_id, *extra]
+            "--grace-minutes", str(grace_min), "--poll-seconds", str(poll), "--log", str(tmp_path / "stop.log"), "--pod-id", pod_id,
+            "--confirm-minutes", "0", *extra]
 
 
 def _run(args, env_extra, limit):
@@ -105,14 +108,19 @@ def test_done_file_removed_cancels_grace(tmp_path):
 
 # A fake runpodctl for the cases that only matter when the FIRST stop is slow or fails.  Every arrival is recorded before anything else.
 #   FAIL_FIRST=1  the first call fails (exit 1); later calls succeed
+#   FAIL_N=<n>    the first n calls fail (exit 1); later calls succeed
 #   HOLD_S=<sec>  each call sleeps that long before answering (a real `runpodctl stop` takes seconds)
+#   FAKE_END_LOG  if set, each call also records the time it ENDED there (to check that no two calls overlap)
 SLOW_FAKE = '''#!/usr/bin/env python3
 import json, os, sys, time
 with open(os.environ["FAKE_LOG"], "a") as fh:
     fh.write(json.dumps({"t": time.time(), "argv": sys.argv[1:]}) + "\\n")
 n = sum(1 for _ in open(os.environ["FAKE_LOG"]))
 time.sleep(float(os.environ.get("HOLD_S", "0")))
-if os.environ.get("FAIL_FIRST") == "1" and n == 1:
+if os.environ.get("FAKE_END_LOG"):
+    with open(os.environ["FAKE_END_LOG"], "a") as fh:
+        fh.write(json.dumps({"t": time.time()}) + "\\n")
+if (os.environ.get("FAIL_FIRST") == "1" and n == 1) or n <= int(os.environ.get("FAIL_N", "0")):
     print("boom", file=sys.stderr)
     sys.exit(1)
 print("ok")
@@ -142,9 +150,9 @@ def test_a_stop_still_running_when_the_cap_arrives_is_not_repeated(tmp_path):
     assert rc == 0 and "a stop is already under way or has succeeded; standing down" in out, (rc, out)
 
 
-def test_a_failed_queue_stop_is_retried_by_the_hard_cap(tmp_path):
-    """If the queue path's stop FAILS, nothing has been gained by staying silent: the hard cap must still act.  A stop in flight or
-    failed may never release the cap thread early."""
+def test_a_failed_queue_stop_is_still_caught_by_the_hard_cap(tmp_path):
+    """The retry interval here (the default, 90 s) is longer than the cap (3 s), so no timed retry can happen: the hard cap must still
+    act on a stop that failed.  A stop in flight or failed may never release the cap thread early."""
     env = _slow_runpodctl(tmp_path, FAIL_FIRST="1")
     done = tmp_path / "logs" / "DONE"
     done.parent.mkdir()
@@ -156,6 +164,124 @@ def test_a_failed_queue_stop_is_retried_by_the_hard_cap(tmp_path):
     assert "the stop FAILED" in out and "HARD CAP reached" in out, out
     assert rc == 0, (rc, out)                                                          # the retry is what the process reports
     assert secs >= cap_s - 0.5, (secs, cap_s)                                           # and it waited for the cap to do it
+
+
+def test_a_failed_queue_stop_is_retried_after_the_retry_interval_not_at_the_cap(tmp_path):
+    """A stop that fails after the queue finished is retried after --retry-seconds.  Waiting for the cap instead would idle the pod
+    at full price for hours (a queue finishing at hour 7 of a 16-hour cap: about 9 idle hours)."""
+    env = _slow_runpodctl(tmp_path, FAIL_FIRST="1")
+    done = tmp_path / "logs" / "DONE"
+    done.parent.mkdir()
+    done.write_text("")                                              # the queue has already finished when the script starts
+    rc, secs, out = _run(_args(tmp_path, cap_min=200 / 60, done=done, grace_min=0.01, poll=0.05, extra=("--retry-seconds", "1")), env, 60)
+    log = env["FAKE_LOG"]
+    recs = [json.loads(l) for l in open(log, encoding="utf-8") if l.strip()]
+    assert [r["argv"] for r in recs] == [["stop", "pod", "pod-aaaa1111"]] * 2, (recs, out)     # failed once, retried once
+    assert 0.9 < recs[1]["t"] - recs[0]["t"] < 5, recs                                            # about a second later: not at the cap (200 s)
+    assert secs < 8, secs                                                                           # and the process ended soon after
+    assert "retrying in 1 s (attempt 2)" in out and "HARD CAP" not in out, out
+    assert rc == 0, (rc, out)
+
+
+def test_the_cap_arriving_while_a_retry_is_in_flight_adds_no_stop(tmp_path):
+    """The once-only rule, at the place the cap can actually meet a retry.  A timed retry always fires before the cap (the loop only
+    schedules one that fits), so the cap can only arrive while a retry's `runpodctl stop` is itself running.  The fake's FIRST call
+    fails at once; every later call sleeps (HOLD_S).  First attempt at ~0.6 s fails; the retry starts at ~0.8 s and is still running
+    when the cap arrives at ~2.2 s.  The cap thread must stand down: two calls, the failed one and the retry, and no third."""
+    env = _slow_runpodctl(tmp_path, FAIL_FIRST="1")
+    fake = tmp_path / "bin" / "runpodctl"
+    fake.write_text(fake.read_text().replace('time.sleep(float(os.environ.get("HOLD_S", "0")))',
+                                             'time.sleep(0.0 if os.environ.get("FAIL_FIRST") == "1" and n == 1 else float(os.environ.get("HOLD_S", "0")))'))
+    env["HOLD_S"] = "3"
+    done = tmp_path / "logs" / "DONE"
+    done.parent.mkdir()
+    done.write_text("")
+    rc, secs, out = _run(_args(tmp_path, cap_min=2.2 / 60, done=done, grace_min=0.01, poll=0.05, extra=("--retry-seconds", "0.2")), env, 60)
+    calls = _calls(env["FAKE_LOG"])
+    assert calls == [["stop", "pod", "pod-aaaa1111"]] * 2, (calls, out)              # the failed stop and ONE retry: the cap added none
+    assert "retrying in 0.2 s (attempt 2)" in out, out                                # the retry WAS scheduled (so the race was reached)
+    assert "HARD CAP reached" in out and "standing down" in out, out                 # the cap arrived mid-retry, and stood down
+    assert rc == 0, (rc, out)
+
+
+def test_a_stop_that_keeps_failing_is_retried_past_the_cap_forever_and_is_never_reported_stopped(tmp_path):
+    """Every stop fails.  The watchdog must NEVER give up: it goes on retrying past the cap for as long as it lives (giving up leaves a
+    billing pod with nothing left to stop it), and it never claims the pod was stopped.  The test kills it after 4 s."""
+    env = _slow_runpodctl(tmp_path, FAIL_N="100000")
+    cap_s = 0.9
+    rc, secs, out = _run(_args(tmp_path, cap_min=cap_s / 60, extra=("--retry-seconds", "0.2")), env, 4)
+    recs = [json.loads(l) for l in open(env["FAKE_LOG"], encoding="utf-8") if l.strip()]
+    assert rc == "timeout", (rc, out)                                                # still running: it did not give up
+    assert all(r["argv"] == ["stop", "pod", "pod-aaaa1111"] for r in recs), recs
+    t0 = recs[0]["t"]
+    assert len(recs) >= 6 and recs[-1]["t"] - t0 > 1.5, (len(recs), out)            # kept retrying, seconds past the first attempt
+    assert "COULD NOT BE STOPPED" not in out and "finished" not in out, out          # never claimed stopped, never ended
+
+
+def test_a_stop_that_fails_twice_is_retried_with_a_rescue_before_each_attempt(tmp_path):
+    """Fails twice, then succeeds: three calls about --retry-seconds apart, the rescue archive written before EACH of them, exit 0."""
+    env = _slow_runpodctl(tmp_path, FAIL_N="2")
+    results = _results(tmp_path)
+    done = tmp_path / "logs" / "DONE"
+    done.parent.mkdir()
+    done.write_text("")
+    rc, secs, out = _run(_args(tmp_path, cap_min=200 / 60, done=done, grace_min=0.01, extra=("--retry-seconds", "0.4", "--save", str(results))),
+                         env, 30)
+    recs = [json.loads(l) for l in open(env["FAKE_LOG"], encoding="utf-8") if l.strip()]
+    assert [r["argv"] for r in recs] == [["stop", "pod", "pod-aaaa1111"]] * 3, (recs, out)
+    assert all(b["t"] - a["t"] >= 0.35 for a, b in zip(recs, recs[1:])), recs          # spaced by the retry interval
+    assert rc == 0 and secs < 15 and "HARD CAP" not in out, (rc, secs, out)
+    # every runpodctl call is preceded by its own rescue archive: save, stop, save, stop, save, stop
+    order = [("save" if "save: " in l else "stop") for l in out.splitlines() if "save: " in l or "runpodctl stop pod" in l]
+    assert order == ["save", "stop"] * 3, (order, out)
+
+
+def test_a_stop_reported_as_done_is_reissued_while_this_process_lives(tmp_path):
+    """runpodctl exits 0 but the pod (here: this process) is still there.  An exit code is the only confirmation available from inside,
+    so with the DEFAULT --confirm-minutes the stop is issued again every --retry-seconds, and the process does not end by itself."""
+    env = _slow_runpodctl(tmp_path)
+    args = _args(tmp_path, cap_min=0.01, extra=("--retry-seconds", "0.2"))
+    i = args.index("--confirm-minutes")
+    del args[i:i + 2]                                                                  # the default: forever
+    rc, secs, out = _run(args, env, 3)
+    calls = _calls(env["FAKE_LOG"])
+    assert rc == "timeout", (rc, out)
+    assert len(calls) >= 3 and all(c == ["stop", "pod", "pod-aaaa1111"] for c in calls), (calls, out)   # re-issued, more than once
+    assert "reported success but this process is still running" in out, out
+
+
+def test_a_finite_confirm_window_ends_the_process(tmp_path):
+    """With --confirm-minutes set, the re-issued stops end after that window, with exit 0."""
+    env = _slow_runpodctl(tmp_path)
+    rc, secs, out = _run(_args(tmp_path, cap_min=0.02, extra=("--retry-seconds", "0.3", "--confirm-minutes", "0.03")), env, 20)
+    n = len(_calls(env["FAKE_LOG"]))
+    assert rc == 0 and 2.5 < secs < 8, (rc, secs, out)                                  # cap 1.2 s + about 1.8 s of re-checks
+    assert 4 <= n <= 9, (n, out)
+    assert "finished: runpodctl reported the pod stopped" in out, out
+
+
+def test_never_two_runpodctl_calls_at_once(tmp_path):
+    """Slow, failing calls and a short retry interval: each call must end before the next one starts."""
+    env = _slow_runpodctl(tmp_path, FAIL_N="100000", HOLD_S="0.5", FAKE_END_LOG=str(tmp_path / "ends.jsonl"))
+    rc, secs, out = _run(_args(tmp_path, cap_min=0.01, extra=("--retry-seconds", "0.05")), env, 3)
+    starts = [json.loads(l)["t"] for l in open(env["FAKE_LOG"], encoding="utf-8") if l.strip()]
+    ends = [json.loads(l)["t"] for l in open(tmp_path / "ends.jsonl", encoding="utf-8") if l.strip()]
+    assert len(starts) >= 3, (starts, out)
+    assert all(starts[k + 1] >= ends[k] for k in range(min(len(ends), len(starts) - 1))), (starts, ends)
+
+
+def test_a_dry_run_ends_by_itself(tmp_path):
+    """A dry run withholds the stop and then ENDS: a rehearsal must not leave a process waiting forever."""
+    bindir, log = _fake_runpodctl(tmp_path)
+    done = tmp_path / "logs" / "DONE"
+    done.parent.mkdir()
+    done.write_text("")
+    args = _args(tmp_path, cap_min=200 / 60, done=done, grace_min=0.01, extra=("--dry-run",))
+    i = args.index("--confirm-minutes")
+    del args[i:i + 2]                                                                  # with the default confirm window
+    rc, secs, out = _run(args, {"PATH": bindir + os.pathsep + os.environ["PATH"], "FAKE_LOG": log}, 20)
+    assert rc == 0 and secs < 8, (rc, secs, out)
+    assert "DRY RUN: this is where" in out and _calls(log) == [], (out, _calls(log))
 
 
 def test_a_stop_that_hangs_is_not_waited_on_forever_by_the_loop(tmp_path):
@@ -249,10 +375,12 @@ def test_the_default_paths_are_consistent_with_each_other(tmp_path):
     vol = tmp_path / "workspace"
     args = ["--name", PREFIX + "test", "--prefix", PREFIX, "--cap-minutes", "0.02", "--volume", str(vol),
             "--save-to", str(vol / "rescue"), "--log", str(d / "stop.log"), "--pod-id", fake_id]
-    rc, secs, out = _run(args, {"PATH": bindir + os.pathsep + os.environ["PATH"], "FAKE_LOG": log}, 30)
+    rc, secs, out = _run(args, {"PATH": bindir + os.pathsep + os.environ["PATH"], "FAKE_LOG": log}, 3.5)
     assert "REFUSING" not in out and "armed for" in out, out                      # the defaults arm
     assert f"done-file /root/DONE" in out, out                                     # and the default done-file is off the volume
-    assert rc == 0 and _calls(log) == [["stop", "pod", fake_id]], (rc, _calls(log), out)
+    # the default --confirm-minutes is forever: after a reported stop the process waits (--retry-seconds 90) to re-issue it, and does
+    # not end by itself; this test kills it after 3.5 s
+    assert rc == "timeout" and _calls(log) == [["stop", "pod", fake_id]], (rc, _calls(log), out)
 
 
 # ------------------------------------------------------------------ the rescue archive comes before any stop

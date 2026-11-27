@@ -22,6 +22,12 @@
 /scripts/pod_destroy.sh
 /scripts/pod_sync.sh
 /scripts/pull_live.sh
+/scripts/session_queue.py
+/scripts/session_start.sh
+/scripts/pod_guard.py
+/scripts/pod_create.py
+/sbx/tests/test_pod_guard.py
+/sbx/tests/test_pod_create.py
 
 # results/: the report and the sbx runs. Not published: early pilot outputs (pod2..pod5, pod_final, 9B pilot; they contain raw question text)
 # and the live mirror of the pods, except the one run that exists only there.

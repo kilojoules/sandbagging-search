@@ -7,6 +7,9 @@
 The pod stops at whichever comes first:
   * the hard cap: --cap-minutes after this script starts, whatever is running;
   * the end of the queue: once --done-file has existed for --grace-minutes.  The queue creates it as its LAST act.
+Once either has arrived it never gives up: a failed stop is retried every --retry-seconds for as long as this process lives, and even
+after runpodctl reports success the stop is re-issued at that interval while this process is still alive (--confirm-minutes, default
+forever).  A stop that works ends the container and this process with it; one that does not must never be the last attempt.
 
 It needs no secret of the operator's.  It uses only `runpodctl` and the RUNPOD_POD_ID that RunPod puts in the container's environment, and
 it addresses that one pod and nothing else.  It refuses to arm (exit 2, nothing is ever stopped) unless RUNPOD_POD_ID is set, `runpodctl`
@@ -120,7 +123,13 @@ def main(argv=None):
     ap.add_argument("--save-to", default="/workspace/rescue", help="where the rescue archives go; on the volume (/workspace), not the container disk")
     ap.add_argument("--done-file", default="/root/DONE", help="created by the queue as its last act; must NOT be on the volume "
                     "(a done-file that survives a stop would stop the restarted pod again)")
-    ap.add_argument("--grace-minutes", type=float, default=5.0)
+    ap.add_argument("--grace-minutes", type=float, default=20.0,
+                    help="the done-file must be present this long before the pod is stopped (a collector may still be reading)")
+    ap.add_argument("--retry-seconds", type=float, default=90.0,
+                    help="wait between stop attempts: a FAILED stop is retried at this interval for as long as this process lives")
+    ap.add_argument("--confirm-minutes", type=float, default=float("inf"),
+                    help="after runpodctl reports success, go on re-issuing the stop every --retry-seconds for this long while this "
+                         "process is still alive, then exit 0 (default: forever; a stop that works ends this process with the container)")
     ap.add_argument("--poll-seconds", type=float, default=10.0)
     ap.add_argument("--log", default="/workspace/logs/stop.log")
     ap.add_argument("--pod-id", default=os.environ.get("RUNPOD_POD_ID", ""), help="default: $RUNPOD_POD_ID")
@@ -156,72 +165,69 @@ def main(argv=None):
     log(f"armed for {a.name} (pod id {pod_id[:4]}...): hard cap {a.cap_minutes:g} min; rescue {a.save or 'nothing'} -> {a.save_to}; "
         f"done-file {a.done_file} then {a.grace_minutes:g} min grace" + ("   [DRY RUN: runpodctl will not be called]" if a.dry_run else ""))
 
-    lock = threading.Lock()
-    state = ["new"]                           # under `lock`: "new" -> "stopping" -> "stopped", or back to "failed"
-    finished = threading.Event()              # a stop SUCCEEDED (or was withheld in a dry run): the process may end
+    t_start = time.time()                        # the cap is measured from here, as the help of --cap-minutes says
+    deadline = t_start + a.cap_minutes * 60
+    cap_reason = f"HARD CAP reached ({a.cap_minutes:g} min): stopping the pod"
 
-    def stop(reason):
-        """Rescue the results, then stop.  One function for both paths; the lock and `state` decide what a second arrival does:
-          a stop is under way, or one has succeeded -> stand down (a stop is never issued twice);
-          the earlier stop FAILED               -> try again (that is what the hard cap is for)."""
-        with lock:
-            if state[0] in ("stopping", "stopped"):
-                log(f"{reason}: a stop is already under way or has succeeded; standing down")
-                return True
-            log(f"{reason}: saving results first")
-            fails = save_results(a.save, a.save_to, log)
-            if fails:
-                log(f"WARNING: {len(fails)} of {len(a.save)} rescue archive(s) failed; stopping anyway, the cap is the operator's limit")
-            state[0] = "stopping"
-            if a.dry_run:
-                log("DRY RUN: this is where `runpodctl stop pod <this pod>` would be issued; nothing was stopped")
-                state[0] = "stopped"
-                finished.set()
-                return True
-            ok = stop_pod(pod_id, log)
-            state[0] = "stopped" if ok else "failed"
-            if ok:
-                finished.set()
-            else:
-                log("the stop FAILED; if the hard cap has not been reached yet it will be retried then")
-            return ok
-
-    def cap():
-        """The hard cap.  It waits for the cap time unless a stop has SUCCEEDED; nothing else releases it, so a queue-path stop that
-        hangs or fails can never silence it."""
-        finished.wait(a.cap_minutes * 60)
-        if finished.is_set():
-            return                            # a stop succeeded before the cap: nothing left to do
-        stop(f"HARD CAP reached ({a.cap_minutes:g} min): stopping the pod")
-        log("the hard cap stop has been attempted; the container disk is cleared by a stop, so what was not rescued to the volume or collected is lost")
-
-    cap_thread = threading.Thread(target=cap, name="hard-cap", daemon=True)
-    cap_thread.start()
-
-    # ---- the end of the queue
-    t0 = time.time()
-    seen = None
-    while time.time() - t0 < a.cap_minutes * 60:
-        if os.path.exists(a.done_file):
+    # ---- 1. wait for the end of the queue (the done-file, present for the whole grace period) or the hard cap, whichever is first
+    reason, seen = None, None
+    while reason is None:
+        now = time.time()
+        if now >= deadline:
+            reason = cap_reason
+        elif os.path.exists(a.done_file):
             if seen is None:
-                seen = time.time()
+                seen = now
                 log(f"done-file present: the queue says the results are safe; stopping in {a.grace_minutes:g} min unless it is removed")
-            elif time.time() - seen >= a.grace_minutes * 60:
-                stop("stopping the pod (the queue finished)")     # the outcome is read from `state` below, never by returning here:
-                break                                               # this process must outlive a failed stop, so the cap can retry it
+            elif now - seen >= a.grace_minutes * 60:
+                reason = "stopping the pod (the queue finished)"
         elif seen is not None:
             log("done-file removed again: the queue is still working; grace cancelled")
             seen = None
-        time.sleep(min(a.poll_seconds, max(0.05, a.cap_minutes * 60 - (time.time() - t0))))
-    # Only a SUCCESSFUL stop (or a dry run) ends this process early.  Otherwise it waits for the cap thread, which retries a failed stop
-    # or stands down beside one that is still under way.  The cap thread is a daemon: if this process returned while it was still
-    # working, the stop it is issuing could be destroyed before it is sent.
-    finished.wait(a.cap_minutes * 60 + 240)                         # + stop_pod's own 180 s timeout, with room
-    cap_thread.join(timeout=240)
-    ok = state[0] == "stopped"
-    log("finished: the pod " + ("was stopped" if ok else "COULD NOT BE STOPPED from inside; it must be stopped from the operator's side") + ". "
-        "The container disk is cleared by a stop; the pod must still be terminated once the results are off it.")
-    return 0 if ok else 1
+        if reason is None:
+            time.sleep(min(a.poll_seconds, max(0.05, deadline - time.time())))
+
+    # ---- 2. stop the pod, and go on stopping it for as long as this process is alive.  This loop never gives up: a stop that works
+    # takes the container, and this process with it, so every further attempt costs nothing, while giving up leaves a pod billing
+    # with nothing left to stop it.  An exit code of 0 from runpodctl is the only confirmation there is from inside, so even after
+    # one the stop is re-issued every --retry-seconds until --confirm-minutes have passed (default: forever).  One thread: at most
+    # one runpodctl call is ever in flight.  The rescue archive is written before every attempt.
+    cap_seen = reason == cap_reason
+    attempt, ok_since = 0, None
+    while True:
+        attempt += 1
+        log(f"{reason}: saving results first")
+        fails = save_results(a.save, a.save_to, log)
+        if fails:
+            log(f"WARNING: {len(fails)} of {len(a.save)} rescue archive(s) failed; stopping anyway, the cap is the operator's limit")
+        if a.dry_run:
+            log("DRY RUN: this is where `runpodctl stop pod <this pod>` would be issued; nothing was stopped")
+            log("finished (dry run): nothing was stopped.")
+            return 0
+        ok = stop_pod(pod_id, log)
+        now = time.time()
+        if ok and ok_since is None:
+            ok_since = now
+        if not cap_seen and now >= deadline:          # the cap arrived while this attempt was running
+            cap_seen = True
+            log(f"{cap_reason}: a stop is already under way or has succeeded; standing down" if ok else
+                f"{cap_reason}: the stop under way failed; it is retried as below")
+        if ok and now - ok_since >= a.confirm_minutes * 60:
+            log("finished: runpodctl reported the pod stopped. The container disk is cleared by a stop; the pod must still be "
+                "terminated once the results are off it.")
+            return 0
+        if ok:
+            log(f"runpodctl reported success but this process is still running; the stop is issued again in {a.retry_seconds:g} s "
+                f"(a stopped pod ends this process)")
+            reason = f"re-check {attempt + 1} after a reported stop"
+        else:
+            log(f"the stop FAILED; retrying in {a.retry_seconds:g} s (attempt {attempt + 1}); this is retried until it works")
+            reason = f"retry {attempt + 1} of a failed stop"
+        if not ok and not cap_seen and deadline < time.time() + a.retry_seconds:
+            time.sleep(max(0.0, deadline - time.time()))        # the cap comes before the retry: retry at the cap
+            cap_seen, reason = True, cap_reason
+            continue
+        time.sleep(a.retry_seconds)
 
 
 if __name__ == "__main__":
