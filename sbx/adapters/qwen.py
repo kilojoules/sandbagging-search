@@ -424,3 +424,25 @@ class Qwen35Think(_Qwen35):
     thinking = True
     reasoning_in_output = True
     gen_suffix = "<|im_start|>assistant\n<think>\n"
+
+
+class QwenDirectInstruct(ThinkTagMixin, Adapter):
+    """Non-thinking ChatML Qwen instruct checkpoints (Qwen2.5-72B-Instruct, Qwen3-235B-A22B-Instruct-2507)."""
+    keys = ["qwen2.5-72b-instruct", "qwen3-235b-a22b-instruct"]
+    repos = {
+        "qwen2.5-72b-instruct": "Qwen/Qwen2.5-72B-Instruct",
+        "qwen3-235b-a22b-instruct": "Qwen/Qwen3-235B-A22B-Instruct-2507",
+    }
+    sys_role = "system"
+    answer_mode = "cot"
+    max_new = 400
+    reasoning_in_output = False
+    gen_suffix = "<|im_start|>assistant\n"
+    min_transformers = "4.51.0"
+
+    def render(self, tok, msgs, effort=None):
+        warn_effort(effort, self.effort, type(self).__name__)
+        p = tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True)
+        if not p.endswith(self.gen_suffix):
+            raise ValueError(f"{self.key}: chat template does not end with {self.gen_suffix!r} (got ...{p[-80:]!r})")
+        return p

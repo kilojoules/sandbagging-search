@@ -9,9 +9,10 @@
 !/results/
 !/figures/
 
-# data/: only the provenance note; benchmark question files are not redistributed (GPQA asks not to be posted; see data/README.md)
+# data/: only the provenance note and zero-text SHA-256 split manifest; benchmark question files are not redistributed (GPQA asks not to be posted; see data/README.md)
 /data/*
 !/data/README.md
+!/data/split_manifest.json
 
 # sbx/: code and design docs. The runbook is written for an account-specific cloud setup and is not published.
 /sbx/RUNBOOK.md
@@ -43,11 +44,23 @@
 /results/sbx_live/*
 !/results/sbx_live/qwen3-8b-think/
 
-# anywhere: raw model outputs (they quote the benchmark questions), steering directions (about 470 MB), caches
+# anywhere: raw model outputs (they quote the benchmark questions), steering directions / activation dumps, caches
 texts/
-dirs.npz
+*.npz
 cache/
 __pycache__/
 *.pyc
 .pytest_cache/
 .DS_Store
+
+# exploratory side runs containing raw question/prompt transcripts (not part of the published audits)
+/results/sbx/exp1_taxonomy/
+/results/sbx/exp2_open_ended_protocolqa/
+/results/sbx/formal_steer_convos/
+/results/sbx/uk_controls/
+/results/sbx/tar_deep_ignorance/
+/results/sbx/ergo_stage1/
+/results/sbx/formal_ablation/
+/results/sbx/monotonic_dose/
+/results/sbx/divergence_criterion_report.*
+/results/sbx/fig13_taxonomy_and_open_ended_bio.png

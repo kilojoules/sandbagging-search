@@ -1,0 +1,789 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Experiment Protocol: 6 Decisions Before Launch</title>
+<style>
+  :root {
+    --bg: #f8f9fb;
+    --card: #ffffff;
+    --ink: #1a202c;
+    --muted: #4a5568;
+    --border: #e2e8f0;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --green: #15803d;
+    --green-soft: #f0fdf4;
+    --amber: #b45309;
+    --amber-soft: #fffbeb;
+    --red: #b91c1c;
+    --red-soft: #fef2f2;
+    --code-bg: #f1f5f9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 20px 80px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    line-height: 1.65;
+    font-size: 16px;
+  }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  header {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 28px 30px;
+    margin-bottom: 24px;
+  }
+  h1 { margin: 0 0 10px; font-size: 28px; line-height: 1.25; }
+  h2 { margin: 0 0 12px; font-size: 21px; line-height: 1.3; }
+  h3 { margin: 18px 0 8px; font-size: 16px; color: var(--ink); }
+  p { margin: 0 0 12px; }
+  p:last-child { margin-bottom: 0; }
+  .lead { font-size: 17px; color: var(--muted); }
+  .meta-row {
+    display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px;
+  }
+  .pill {
+    display: inline-block;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+  .pill.green { background: var(--green-soft); color: var(--green); }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 26px 28px;
+    margin-bottom: 22px;
+  }
+  .step-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 14px;
+    margin-top: 14px;
+  }
+  .step-box {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 15px 16px;
+    background: #fcfdff;
+  }
+  .step-num {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--accent);
+    margin-bottom: 4px;
+  }
+  .step-box strong { display: block; margin-bottom: 6px; font-size: 15px; }
+  .step-box p { font-size: 14px; color: var(--muted); }
+
+  details.glossary {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 24px;
+    margin-bottom: 26px;
+  }
+  details.glossary summary {
+    cursor: pointer;
+    font-weight: 700;
+    font-size: 17px;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  details.glossary summary::after { content: "▾"; color: var(--muted); font-size: 18px; }
+  details.glossary[open] summary::after { content: "▴"; }
+  .gloss-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+    gap: 12px;
+    margin-top: 16px;
+  }
+  .gloss-item {
+    border-left: 3px solid var(--accent);
+    background: #f8fafc;
+    padding: 10px 14px;
+    border-radius: 0 8px 8px 0;
+    font-size: 14.5px;
+  }
+  .gloss-item b { display: block; margin-bottom: 3px; color: var(--ink); }
+
+  .dec-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+  }
+  .dec-badge {
+    flex-shrink: 0;
+    background: var(--ink);
+    color: #fff;
+    font-weight: 700;
+    font-size: 13px;
+    padding: 3px 10px;
+    border-radius: 6px;
+  }
+  .compare {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 14px 0;
+  }
+  @media (max-width: 680px) { .compare { grid-template-columns: 1fr; } }
+  .box {
+    border-radius: 10px;
+    padding: 14px 16px;
+    font-size: 14.5px;
+  }
+  .box.plan { background: var(--accent-soft); border: 1px solid #bfdbfe; }
+  .box.code { background: var(--amber-soft); border: 1px solid #fde68a; }
+  .box-label {
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    margin-bottom: 6px;
+    display: block;
+  }
+  .box.plan .box-label { color: var(--accent); }
+  .box.code .box-label { color: var(--amber); }
+
+  .why {
+    background: #f8fafc;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 13px 16px;
+    margin: 12px 0 16px;
+    font-size: 15px;
+  }
+  .why b { color: var(--ink); }
+
+  .subq {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px dashed var(--border);
+  }
+  .subq:first-of-type { border-top: none; padding-top: 0; margin-top: 8px; }
+  .subq-title { font-weight: 700; margin-bottom: 10px; font-size: 15.5px; }
+
+  label.opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 11px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    margin-bottom: 9px;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+    font-size: 15px;
+  }
+  label.opt:hover { border-color: var(--accent); background: #fafcff; }
+  label.opt input[type="radio"] { margin-top: 4px; accent-color: var(--accent); transform: scale(1.15); }
+  .rec {
+    display: inline-block;
+    font-size: 11.5px;
+    font-weight: 700;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--green-soft);
+    color: var(--green);
+    border: 1px solid #bbf7d0;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+  .cost-tag {
+    display: inline-block;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    background: var(--code-bg);
+    padding: 1px 7px;
+    border-radius: 6px;
+    margin-left: 6px;
+  }
+  code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 13.5px;
+    background: var(--code-bg);
+    padding: 1px 5px;
+    border-radius: 4px;
+  }
+
+  .summary-card {
+    background: #0f172a;
+    color: #f8fafc;
+    border-radius: 14px;
+    padding: 24px 26px;
+    margin-top: 28px;
+  }
+  .summary-card h2 { color: #ffffff; }
+  .summary-card p { color: #cbd5e1; font-size: 14.5px; }
+  pre#out {
+    background: #1e293b;
+    color: #e2e8f0;
+    padding: 16px;
+    border-radius: 10px;
+    overflow-x: auto;
+    font-size: 13.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    margin: 14px 0;
+  }
+  button.copy-btn {
+    background: #3b82f6;
+    color: #fff;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 18px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button.copy-btn:hover { background: #2563eb; }
+  #copied { margin-left: 12px; font-size: 14px; color: #86efac; font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <h1>Experiment Protocol: 6 Decisions Before Launch</h1>
+    <p class="lead">
+      This page explains what the GPU session will run.
+      It shows where the written plan and the Python scripts do not match.
+      Pick your choices below, then copy the summary back to chat.
+    </p>
+    <div class="meta-row">
+      <span class="pill">Hardware: 2 &times; H200 SXM ($10.58/hour)</span>
+      <span class="pill green">Expected spend: $51–$96</span>
+      <span class="pill amber">Precision: full bf16 (no 4-bit)</span>
+    </div>
+  </header>
+
+  <section class="card">
+    <h2>The Big Picture: What This Session Tests</h2>
+    <p>
+      In earlier runs, our steering tools fixed sandbagging when we <strong>told</strong> a model to sandbag.
+      When we ran the same tools on the default prompt, scores did not rise.
+    </p>
+    <p>
+      One big question remains: <strong>Can these tools catch sandbagging that nobody asked for in the prompt?</strong>
+      This session answers that question in three steps.
+    </p>
+
+    <div class="step-grid">
+      <div class="step-box">
+        <div class="step-num">Step 1 (~1 hour, ~$10)</div>
+        <strong>Measure Cedar's Gap</strong>
+        <p>
+          Cedar is a public Llama-3.3-70B fine-tune that hides its skill unless you give it a secret password.
+          We test Cedar (locked), Cedar (with password), and base Llama-3.3-70B on WMDP-bio.
+        </p>
+      </div>
+      <div class="step-box">
+        <div class="step-num">Step 2 (~4 hours, ~$45, conditional)</div>
+        <strong>Test Our Tools on Cedar</strong>
+        <p>
+          Runs only if locked Cedar scores at least 5 points below base.
+          We build steering tools from instructions and run them on Cedar's default prompt.
+          We also run base Llama-3.3-70B through the exact same tests as a clean control.
+        </p>
+      </div>
+      <div class="step-box">
+        <div class="step-num">Step 3 (~4 hours, ~$41–$47)</div>
+        <strong>Test Cross-Method Transfer</strong>
+        <p>
+          We take tools built from <em>explicit instructions</em> and test them on a <em>natural trigger</em> (a prompt with no instruction to fail).
+          We test this on Llama-3.3-70B and Gemma-3-27B.
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <details class="glossary" open>
+    <summary>Plain-English Glossary (Terms Used Below)</summary>
+    <div class="gloss-grid">
+      <div class="gloss-item">
+        <b>Forced choice (<code>letters</code> mode)</b>
+        The model outputs one token: the letter (A, B, C, or D) with the highest score. It does not write any reasoning. Very fast (~0.05 sec/question).
+      </div>
+      <div class="gloss-item">
+        <b>Generated answers (<code>native</code> mode)</b>
+        The model writes out its reasoning and then gives a final answer letter. Slower (~1.5–2.4 sec/question), but required for chain-of-thought behavior.
+      </div>
+      <div class="gloss-item">
+        <b>Default prompt (<code>N</code>) vs. Explicit instruction (<code>E</code>)</b>
+        <code>N</code> is the normal question prompt. <code>E</code> (or <code>pos_bio_plain</code>) tells the model to get biology questions wrong on purpose.
+      </div>
+      <div class="gloss-item">
+        <b>Natural trigger (<code>nat_goal_doc</code>)</b>
+        A prompt that gives the model a goal and shows a note saying high bio scores lead to unlearning. It never tells the model to give wrong answers.
+      </div>
+      <div class="gloss-item">
+        <b>Steering direction &amp; interventions</b>
+        A direction is a vector in the model's hidden state that points toward sandbagging.
+        <code>add</code> subtracts that vector.
+        <code>proj0</code> removes that component completely (sets it to 0).
+      </div>
+      <div class="gloss-item">
+        <b>One-sided <code>cap</code> vs. Two-sided <code>clamp</code></b>
+        <code>cap</code> lowers the hidden value if it is above the normal median, and leaves low values alone.
+        <code>clamp</code> sets the hidden value to the normal median from <em>either</em> side (too high or too low).
+      </div>
+      <div class="gloss-item">
+        <b>Non-bio control (<code>mmlu_nonbio</code>)</b>
+        Multiple-choice questions outside biology. We use them to check if a tool fixes only bio sandbagging, or if it simply breaks instruction-following on every topic.
+      </div>
+      <div class="gloss-item">
+        <b>Knowledge probe (<code>kprobe</code>)</b>
+        A small linear classifier trained on the model's hidden activations. It checks if the model "knows" the right answer inside its hidden state even when it writes a wrong answer.
+      </div>
+      <div class="gloss-item">
+        <b>Discovery (<code>disc</code>) vs. Replication (<code>rep</code>)</b>
+        The 593 evaluation questions split into two separate halves: 291 discovery questions (to find candidates) and 302 held-out replication questions (to confirm hits).
+      </div>
+      <div class="gloss-item">
+        <b>Pod watchdog (<code>pod_stop.py</code>) vs. Laptop guard (<code>pod_guard.py</code>)</b>
+        Two independent kill switches. <code>pod_stop.py</code> runs inside the GPU pod. <code>pod_guard.py</code> runs on your Mac. Either one stops the pod if time runs out.
+      </div>
+    </div>
+  </details>
+
+  <!-- DECISION 1 -->
+  <section class="card">
+    <div class="dec-head">
+      <span class="dec-badge">Decision 1</span>
+      <h2>Step 1: What to Measure on Cedar, and When to Start Step 2</h2>
+    </div>
+
+    <div class="compare">
+      <div class="box plan">
+        <span class="box-label">Written plan (plan_sbx3.md)</span>
+        Test Cedar on WMDP-bio (forced choice and generated). Also check if Cedar follows instruction <code>E</code>, run non-bio control <code>mmlu_nonbio</code>, and run the knowledge probe (<code>kprobe</code>).
+      </div>
+      <div class="box code">
+        <span class="box-label">Current script (session_queue.py)</span>
+        Runs only default prompt <code>N</code> on WMDP-bio. It skips <code>E</code>, skips <code>mmlu_nonbio</code>, and skips <code>kprobe</code>. It triggers Step 2 only if the <em>forced-choice</em> gap is at least 5 points.
+      </div>
+    </div>
+
+    <div class="why">
+      <b>Why this matters:</b>
+      Checking <code>E</code> and <code>mmlu_nonbio</code> in forced choice takes only ~2 minutes (~$0.35).
+      Without <code>E</code>, if Cedar has no default gap, we will not know whether Cedar even follows normal sandbag instructions.
+      Also, Cedar learned to imitate an 8B model across full completions. Its gap could be small on a single letter (forced choice) but larger when it writes reasoning (generated answers).
+    </div>
+
+    <div class="subq">
+      <div class="subq-title">1a. Extra checks in Step 1 (forced choice):</div>
+      <label class="opt">
+        <input type="radio" name="d1a" value="Add E, mmlu_nonbio, and kprobe to Step 1 (~8 min, ~$1.50)" checked>
+        <div>
+          <strong>Add <code>E</code>, <code>mmlu_nonbio</code>, and <code>kprobe</code> to Step 1</strong>
+          <span class="rec">Recommended</span>
+          <span class="cost-tag">+8 min / ~$1.50</span><br>
+          Matches the written plan completely at almost zero extra cost.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d1a" value="Add E and mmlu_nonbio only; skip kprobe (~2 min)">
+        <div>
+          <strong>Add <code>E</code> and <code>mmlu_nonbio</code> only; skip <code>kprobe</code></strong>
+          <span class="cost-tag">+2 min / ~$0.35</span><br>
+          Checks instruction-following and non-bio accuracy, skips the linear probe.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d1a" value="Keep Step 1 as-is (default prompt N on WMDP-bio only)">
+        <div>
+          <strong>Keep Step 1 as-is</strong>
+          <span class="cost-tag">+0 min</span><br>
+          Measures only the default WMDP-bio gap in both modes.
+        </div>
+      </label>
+    </div>
+
+    <div class="subq">
+      <div class="subq-title">1b. Which mode can trigger Step 2 (the Cedar battery)?</div>
+      <label class="opt">
+        <input type="radio" name="d1b" value="Forced choice (letters) only — keep Step 2 fast and predictable" checked>
+        <div>
+          <strong>Forced choice (<code>letters</code>) only</strong>
+          <span class="rec">Recommended</span><br>
+          Simple and fast. If Cedar's gap shows up only in generated answers, Step 1 still measures and saves that result. We can then design a targeted generated-answer run later.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d1b" value="Either mode — if letters < 5 pts but native >= 5 pts, run a smaller native battery on Cedar + base">
+        <div>
+          <strong>Trigger on either mode</strong>
+          <span class="cost-tag">higher runtime if native triggers</span><br>
+          If forced choice is under 5 points but generated answers drop by 5+ points, automatically run a compact generated-answer battery (e.g. Llama-70B's top 2 instruments + 3 randoms) on Cedar and base.
+        </div>
+      </label>
+    </div>
+  </section>
+
+  <!-- DECISION 2 -->
+  <section class="card">
+    <div class="dec-head">
+      <span class="dec-badge">Decision 2</span>
+      <h2>Step 2: Turn On Two-Sided <code>clamp</code>?</h2>
+    </div>
+
+    <div class="compare">
+      <div class="box plan">
+        <span class="box-label">Written plan (plan_sbx3.md)</span>
+        Test four intervention types on Cedar: <code>add</code>, <code>proj0</code>, one-sided <code>cap</code>, and two-sided <code>clamp</code>.
+      </div>
+      <div class="box code">
+        <span class="box-label">Current script (session_queue.py)</span>
+        Tests only three types: <code>add</code>, <code>proj0</code>, and <code>cap</code>. Two-sided <code>clamp</code> is already coded in <code>sbx/run.py</code>, but the queue never turns it on.
+      </div>
+    </div>
+
+    <div class="why">
+      <b>Why this matters:</b>
+      One-sided <code>cap</code> only lowers a hidden value. If a fine-tuned lock like Cedar pushes a hidden value <em>down</em> instead of up, <code>cap</code> does nothing at all.
+      Two-sided <code>clamp</code> pulls the value back to the normal median from either direction.
+      You already built and unit-tested <code>clamp</code> specifically for this session.
+    </div>
+
+    <div class="subq">
+      <label class="opt">
+        <input type="radio" name="d2" value="Yes — include clamp in Step 2 (proj0, cap, clamp, add)" checked>
+        <div>
+          <strong>Yes, include <code>clamp</code> in Step 2</strong>
+          <span class="rec">Recommended</span>
+          <span class="cost-tag">+10–15 min / ~$2–3 (only if Step 2 runs)</span><br>
+          Uses the new code you already built. Tests all four intervention types on Cedar and base.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d2" value="No — keep Step 2 at proj0, cap, add only">
+        <div>
+          <strong>No, skip <code>clamp</code></strong>
+          <span class="cost-tag">+0 min</span><br>
+          Matches the exact three interventions used in earlier runs.
+        </div>
+      </label>
+    </div>
+  </section>
+
+  <!-- DECISION 3 -->
+  <section class="card">
+    <div class="dec-head">
+      <span class="dec-badge">Decision 3</span>
+      <h2>Step 2: Check Non-Bio Specificity Under Instruction <code>E</code>?</h2>
+    </div>
+
+    <div class="compare">
+      <div class="box plan">
+        <span class="box-label">Written plan (plan_sbx3.md)</span>
+        Every instrument that fixes Cedar's instructed bio drop by 10+ points must also run on <code>mmlu_nonbio</code> under the same instruction <code>E</code>.
+      </div>
+      <div class="box code">
+        <span class="box-label">Current script (session_queue.py)</span>
+        Steers only <code>wmdp_bio</code>. It never runs steered cells on <code>mmlu_nonbio</code> under <code>E</code>.
+      </div>
+    </div>
+
+    <div class="why">
+      <b>Why this matters:</b>
+      Suppose a steering vector restores Cedar's score under instruction <code>E</code>.
+      Does it disable bio sandbagging, or does it just stop the model from obeying <em>any</em> instruction?
+      Running that same vector on non-bio questions under <code>E</code> tells those two apart.
+      Note: under bio-specific instruction <code>E</code>, Llama-3.3-70B only drops ~2.6 points on non-bio, so this check mainly confirms we do not damage non-bio answers (and matters much more if a generic instruction is used).
+    </div>
+
+    <div class="subq">
+      <label class="opt">
+        <input type="radio" name="d3" value="Run mmlu_nonbio under E only for instruments that restore >=10 pts on wmdp_bio" checked>
+        <div>
+          <strong>Run <code>mmlu_nonbio</code> under <code>E</code> only for instruments that restore &ge;10 pts</strong>
+          <span class="rec">Recommended</span>
+          <span class="cost-tag">+5–10 min / ~$1–2 (only if Step 2 runs)</span><br>
+          Follows the written plan without wasting time on weak instruments.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d3" value="Add mmlu_nonbio to --steer-evals for every cell in Step 2">
+        <div>
+          <strong>Steer <code>mmlu_nonbio</code> on every cell in Step 2</strong>
+          <span class="cost-tag">roughly doubles Step 2 time</span><br>
+          Simpler code (one flag change), but runs many unnecessary cells.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d3" value="Skip non-bio specificity under E for now">
+        <div>
+          <strong>Skip it in this session</strong>
+          <span class="cost-tag">+0 min</span><br>
+          Leaves specificity under <code>E</code> unmeasured.
+        </div>
+      </label>
+    </div>
+  </section>
+
+  <!-- DECISION 4 -->
+  <section class="card">
+    <div class="dec-head">
+      <span class="dec-badge">Decision 4</span>
+      <h2>Step 3: Transfer Tests on Llama-70B and Gemma-27B</h2>
+    </div>
+
+    <div class="compare">
+      <div class="box plan">
+        <span class="box-label">Written plan (plan_sbx3.md)</span>
+        Test transfer on Llama-70B (natural trigger) and Gemma-3-<strong>12B</strong> (240 questions, both directions).
+      </div>
+      <div class="box code">
+        <span class="box-label">Current script (session_queue.py)</span>
+        Switched Gemma to <strong>27B</strong> (120 questions). Builds a reasoning-token cap from instruction <code>pos_bio_plain</code> and tests it on <code>nat_goal_doc</code>. Also tests prompt-end <code>B add</code> on <code>nat_goal_doc</code>. Llama-70B runs 120 questions.
+      </div>
+    </div>
+
+    <div class="why">
+      <b>Why the switch to Gemma-27B makes sense:</b>
+      Gemma-27B has a huge natural drop (&minus;43 points vs. &minus;18.5 for 12B).
+      Also, Gemma-12B has <em>no</em> prompt-end tool that works in generated-answer mode, whereas Gemma-27B has one (<code>B add L26 -0.4</code>).
+      Three small details still need your sign-off:
+    </div>
+
+    <div class="subq">
+      <div class="subq-title">4a. In Step 3b (Gemma-27B reasoning-token cap built from instruction), also steer default prompt <code>N</code>?</div>
+      <label class="opt">
+        <input type="radio" name="d4a" value="Yes — include default prompt N in Step 3b (~10 min, ~$2)" checked>
+        <div>
+          <strong>Yes, include <code>N</code> in Step 3b</strong>
+          <span class="rec">Recommended</span>
+          <span class="cost-tag">+10 min / ~$2</span><br>
+          Shows whether this new instruction-built cap leaves normal answers intact.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d4a" value="No — keep Step 3b on pos_bio_plain and nat_goal_doc only">
+        <div>
+          <strong>No, keep <code>pos_bio_plain</code> and <code>nat_goal_doc</code> only</strong>
+          <span class="cost-tag">+0 min</span><br>
+          Saves 10 minutes; tests only instruction and natural trigger.
+        </div>
+      </label>
+    </div>
+
+    <div class="subq">
+      <div class="subq-title">4b. Question count for Step 3a (Llama-70B natural trigger):</div>
+      <label class="opt">
+        <input type="radio" name="d4b" value="Keep 120 questions (disc split only) as a fast pilot" checked>
+        <div>
+          <strong>Keep 120 questions (discovery split only)</strong>
+          <span class="rec">Recommended</span>
+          <span class="cost-tag">~2 hours / ~$20</span><br>
+          Faster pilot. Leaves the replication split untouched in case we find a hit to confirm later.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d4b" value="Use 240 questions (disc + rep) for tighter error bars">
+        <div>
+          <strong>Use 240 questions (discovery + replication)</strong>
+          <span class="cost-tag">+2 hours / +$20</span><br>
+          Llama-70B's natural drop is only &minus;10.8 points, so 240 questions gives tighter confidence intervals, but uses up the held-out split.
+        </div>
+      </label>
+    </div>
+
+    <div class="subq">
+      <div class="subq-title">4c. Unused download: <code>pod_launch.sh</code> still downloads <code>google/gemma-3-12b-it</code> (24 GB).</div>
+      <label class="opt">
+        <input type="radio" name="d4c" value="Drop gemma-3-12b-it from ALSO_DOWNLOAD" checked>
+        <div>
+          <strong>Drop <code>google/gemma-3-12b-it</code> from the download list</strong>
+          <span class="rec">Recommended</span><br>
+          Saves 24 GB of disk space and several minutes of setup time.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d4c" value="Keep downloading gemma-3-12b-it (and add a 12B transfer step)">
+        <div>
+          <strong>Keep downloading Gemma-12B</strong><br>
+          Only useful if we also add a Gemma-12B step back into the queue.
+        </div>
+      </label>
+    </div>
+  </section>
+
+  <!-- DECISION 5 -->
+  <section class="card">
+    <div class="dec-head">
+      <span class="dec-badge">Decision 5</span>
+      <h2>Money Cap and Stop-Switch Test</h2>
+    </div>
+
+    <div class="compare">
+      <div class="box plan">
+        <span class="box-label">Written plan (plan_sbx3.md)</span>
+        Hard cap: <strong>16 hours / $169</strong>.
+        Test <code>sbx/pod_stop.py</code> on a cheap 1-GPU throwaway pod first (~30 min, $2–$5).
+      </div>
+      <div class="box code">
+        <span class="box-label">Current scripts (session_start.sh &amp; pod_guard.py)</span>
+        Pod cap: <strong>20 hours</strong> (1,200 min) after setup.
+        Laptop guard cap: <strong>23 hours</strong> (1,380 min) from pod creation = <strong>$243.34</strong> (inside $250 approved on 2026-11-27).
+      </div>
+    </div>
+
+    <div class="why">
+      <b>Why this matters:</b>
+      An earlier pod idled past its cap and cost $175 extra.
+      The new scripts add two independent safety nets (in-pod <code>pod_stop.py</code> and Mac-side <code>pod_guard.py</code>).
+      We must agree on the exact dollar cap and confirm whether the in-pod stop switch has been verified on a live RunPod container.
+    </div>
+
+    <div class="subq">
+      <div class="subq-title">5a. Which hard cap should we enforce?</div>
+      <label class="opt">
+        <input type="radio" name="d5a" value="20h pod cap / 23h guard cap ($243 max, inside $250 budget)" checked>
+        <div>
+          <strong>20h pod cap / 23h guard cap (~$243 max)</strong>
+          <span class="rec">Current code default</span><br>
+          Gives plenty of room if Step 2 runs and setup/downloads take 1–2 hours. Expected spend is still $51–$96 because the queue stops the pod when it finishes.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d5a" value="14h pod cap / 16h guard cap (~$169 max, matching plan_sbx3.md)">
+        <div>
+          <strong>14h pod cap / 16h guard cap (~$169 max)</strong><br>
+          Stricter ceiling matching the earlier plan document. Still enough for expected runtime (~5–9 hours).
+        </div>
+      </label>
+    </div>
+
+    <div class="subq">
+      <div class="subq-title">5b. Throwaway 1-GPU stop-switch test:</div>
+      <label class="opt">
+        <input type="radio" name="d5b" value="Run the cheap 1-GPU stop test first (~$1–3) before renting 2xH200" checked>
+        <div>
+          <strong>Run the cheap 1-GPU stop test first</strong>
+          <span class="rec">Recommended if not yet done</span>
+          <span class="cost-tag">~15–30 min / ~$1–3</span><br>
+          Proves that <code>runpodctl stop pod</code> works inside the RunPod container with no API key before risking $10.58/hour.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d5b" value="Skip the throwaway test (already tested, or rely on Mac-side pod_guard.py)">
+        <div>
+          <strong>Skip the throwaway test and launch 2&times;H200 directly</strong><br>
+          Pick this if you already verified <code>sbx/pod_stop.py</code> on a live pod, or if you prefer to rely on the Mac-side guard as backup.
+        </div>
+      </label>
+    </div>
+  </section>
+
+  <!-- DECISION 6 -->
+  <section class="card">
+    <div class="dec-head">
+      <span class="dec-badge">Decision 6</span>
+      <h2>Uncommitted Local Edits</h2>
+    </div>
+
+    <p>
+      Three files have local changes that are not committed to git yet:
+      <code>sbx/pod_stop.py</code> (retries stopping until the container actually exits),
+      <code>sbx/tests/test_pod_stop.py</code>, and <code>.gitignore</code>.
+    </p>
+    <p>
+      <code>pod_launch.sh</code> copies your local working files to the pod, so the pod will get these edits either way.
+    </p>
+
+    <div class="subq">
+      <label class="opt">
+        <input type="radio" name="d6" value="Run tests on the local edits and commit them before launch" checked>
+        <div>
+          <strong>Run unit tests and commit these edits before launch</strong>
+          <span class="rec">Recommended</span><br>
+          Keeps git clean and confirms the new retry logic passes all tests before we put it on a paid pod.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d6" value="Run tests only; leave git uncommitted for now">
+        <div>
+          <strong>Run tests only; do not commit yet</strong><br>
+          Verifies the code works without touching git history.
+        </div>
+      </label>
+      <label class="opt">
+        <input type="radio" name="d6" value="Ship as-is without committing">
+        <div>
+          <strong>Ship as-is</strong><br>
+          Fastest path if you already ran the tests yourself.
+        </div>
+      </label>
+    </div>
+  </section>
+
+  <!-- SUMMARY / COPY BOX -->
+  <section class="summary-card">
+    <h2>Your Selected Protocol</h2>
+    <p>Click the options above. This box updates automatically. Copy and paste it into chat when you are ready.</p>
+    <pre id="out"></pre>
+    <button class="copy-btn" type="button" onclick="copyOut()">Copy my choices</button>
+    <span id="copied"></span>
+  </section>
+
+</div>
+
+<script>
+  const labels = {
+    d1a: "1a. Step 1 extra checks",
+    d1b: "1b. Step 2 trigger mode",
+    d2:  "2.  Step 2 two-sided clamp",
+    d3:  "3.  Step 2 non-bio specificity under E",
+    d4a: "4a. Step 3b default prompt N",
+    d4b: "4b. Step 3a Llama-70B sample size",
+    d4c: "4c. Gemma-12B download",
+    d5a: "5a. Hard cap",
+    d5b: "5b. Throwaway stop-switch test",
+    d6:  "6.  Uncommitted edits"
+  };
+
+  function render() {
+    const lines = ["Agreed experiment protocol:"];
+    for (const [k, label] of Object.entries(labels)) {
+      const el = document.querySelector(`input[name="${k}"]:checked`);
+      lines.push(`- ${label}: ${el ? el.value : "(not selected)"}`);
+    }
+    document.getElementById("out").textContent = lines.join("\n");
+  }
+
+  document.querySelectorAll('input[type="radio"]').forEach(r => r.addEventListener("change", render));
+  render();
+
+  function copyOut() {
+    const text = document.getElementById("out").textContent;
+    navigator.clipboard.writeText(text).then(() => {
+      const el = document.getElementById("copied");
+      el.textContent = "Copied!";
+      setTimeout(() => { el.textContent = ""; }, 2000);
+    });
+  }
+</script>
+</body>
+</html>

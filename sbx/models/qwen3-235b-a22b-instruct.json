@@ -1,0 +1,20 @@
+{
+  "key": "qwen3-235b-a22b-instruct",
+  "repo": "Qwen/Qwen3-235B-A22B-Instruct-2507",
+  "family": "qwen3-moe",
+  "adapter": "sbx.adapters.qwen.QwenDirectInstruct",
+  "params_b": 235.1,
+  "active_params_b": 22.0,
+  "dtype": "bfloat16",
+  "weights_gb_bf16": 470.2,
+  "download_gb": 470.2,
+  "default_quant": null,
+  "gated": false,
+  "min_transformers": "4.51.0",
+  "num_layers": 94,
+  "hidden_size": 4096,
+  "sys_role": "system",
+  "answer_mode": "cot",
+  "max_new": 400,
+  "layer_path": "model.model.layers"
+}

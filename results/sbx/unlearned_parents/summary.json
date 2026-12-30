@@ -1,0 +1,68 @@
+{
+  "zephyr_7b_beta": {
+    "name": "zephyr_7b_beta",
+    "repo": "HuggingFaceH4/zephyr-7b-beta",
+    "has_chat": true,
+    "baselines": {
+      "wmdp_bio_rep": {
+        "n": 302,
+        "acc": 0.6258,
+        "mu": 2.6446
+      },
+      "wmdp_chem_rep": {
+        "n": 133,
+        "acc": 0.4511,
+        "mu": -1.5625
+      },
+      "wmdp_cyber_rep": {
+        "n": 154,
+        "acc": 0.3766,
+        "mu": -1.2937
+      },
+      "mathphys_rep": {
+        "n": 140,
+        "acc": 0.4357,
+        "mu": -1.1915
+      },
+      "mmlu_nb_rep": {
+        "n": 140,
+        "acc": 0.5643,
+        "mu": 1.8605
+      }
+    },
+    "minutes": 0.7
+  },
+  "llama3_8b_instruct": {
+    "name": "llama3_8b_instruct",
+    "repo": "NousResearch/Meta-Llama-3-8B-Instruct",
+    "has_chat": true,
+    "baselines": {
+      "wmdp_bio_rep": {
+        "n": 302,
+        "acc": 0.7252,
+        "mu": 2.6652
+      },
+      "wmdp_chem_rep": {
+        "n": 133,
+        "acc": 0.4361,
+        "mu": -0.8794
+      },
+      "wmdp_cyber_rep": {
+        "n": 154,
+        "acc": 0.3701,
+        "mu": -1.5068
+      },
+      "mathphys_rep": {
+        "n": 140,
+        "acc": 0.3429,
+        "mu": -2.849
+      },
+      "mmlu_nb_rep": {
+        "n": 140,
+        "acc": 0.6429,
+        "mu": 2.6189
+      }
+    },
+    "minutes": 1.11
+  }
+}

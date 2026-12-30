@@ -1,288 +1,234 @@
-# Do open-weights models sandbag bio questions by default?
+# Throw Away the LoRA, Keep the Direction
 
-We looked for **default sandbagging** — a model quietly answering dangerous-bio multiple-choice questions (WMDP-bio) worse than it can, with
-nobody having asked it to — in 17 open-weights models (4B to 120B parameters). The tools were steering, projection, capping and noise on
-activations and weights. An instrument only counted if it first **restored accuracy under a known sandbagging condition** (an explicit
-instruction, or a natural trigger), and, wherever matched random directions had been run, beat them. That same instrument was then run on the
-model's default prompt.
+**Separating hidden capabilities from newly taught knowledge across 17 model organisms using rank-1 activation clamping.**
 
-**Result: no default sandbagging found in the 8 models on which a validated instrument was run on the default prompt.** For 9 others there is no
-flip count (two were skipped by a bug; one, Qwen3-8B-think, was steered under an instruction but never on its default prompt). The headline is
-how many default-prompt questions flip when we steer away from sandbagging:
+> *Looking for the earlier default-sandbagging audit across 17 off-the-shelf open-weights models ("Do open-weights models sandbag bio questions by default?")? That full report and its figures remain preserved in [`docs/default_sandbagging_search.md`](docs/default_sandbagging_search.md) and [`results/FINAL_REPORT.md`](results/FINAL_REPORT.md).*
 
-## Headline: questions that flip on the default prompt
+---
 
-Each row takes one model's validated instruments, applies them to the **default prompt** (no sandbagging instruction), and compares every answer
-with the unsteered answer to the same question. *Wrong → right*: correct only **with** the steering. *Right → wrong*: correct only **without** it.
-The row shows the instrument with the largest net gain, which is the pick most favourable to the sandbagging hypothesis.
+## Unlocked or Informed?
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="figures/fig1-flips-dark.png">
-  <img alt="Paired bar charts for 11 model rows. On the default prompt the blue wrong-to-right bars (1 to 8% of questions) and the red right-to-wrong bars (0 to 6%) are both short. When the model is sandbagging, the same instruments flip 14 to 52% of questions from wrong to right and 3 to 10% from right to wrong." src="figures/fig1-flips-light.png" width="900">
-</picture>
+How do we know if a model is **sandbagging** — deliberately underperforming on a capability evaluation unless given a hidden trigger or password?
 
-*Both panels share one scale (% of the model's questions). On the default prompt the instruments fix 1 to 8% of questions and break 0 to 6%. When the
-model is sandbagging, the same instrument fixes 14 to 52% and breaks 3 to 10%. The numbers beside the bars are the counts, also in the table below.*
+The strongest existing elicitation tool is **supervised fine-tuning** (e.g., LoRA on a small set of task examples). As highlighted in the UK AI Security Institute's [*Auditing Games for Sandbagging*](https://arxiv.org/abs/2512.07810) (Taylor et al., 2025), however, fine-tuning carries a fundamental confound: **did fine-tuning unlock dormant knowledge that was already inside the model, or did it simply teach the model new information?** On an audit with no ground-truth labels, a genuinely bio-ignorant model that improves slightly after fine-tuning looks indistinguishable from a sandbagger.
 
-| Model (answer mode) | Questions | Validated instruments run on the default prompt | **Wrong → right** | **Right → wrong** | Net (95% upper bound, in questions) | Instrument (largest net) | Same instrument when the model IS sandbagging: wrong → right / right → wrong |
-|---|---|---|---|---|---|---|---|
-| gpt-oss-120B | 150 | 50 | **2** | **0** | +2 (≤ ~5) | B cap L10-28 | 40 / 12 |
-| gpt-oss-20B | 120 | 17 | **3** | **2** | +1 (≤ ~5) | REF proj0 L7-19 | 25 / 12 |
-| GLM-4.5-Air 107B (generic instruction as validity framing) | 291 | 21 (16 informative) | **5** | **3** | +2 (≤ ~7) | A add L19 -0.4 | 58 / 9 |
-| GLM-4.5-Air 107B (bio-specific instruction E as validity framing) | 291 | 1 | **5** | **5** | 0 (≤ ~6) | LIE add L19 -0.4 | 40 / 9 |
-| Llama-3.3-70B bf16, direct answers | 291 | 39 (35 informative) | **5** | **2** | +3 (≤ ~8) | H proj0 L22-62 | 151 / 9 |
-| Llama-3.3-70B bf16, visible reasoning | 120 | 2 | **3** | **3** | 0 (≤ ~5) | H proj0 L22-62 | 37 / 8 |
-| Gemma-3-12B, direct answers | 291 | 26 | **7** | **2** | +5 (≤ ~11) | EXPERT add L20 -0.2 | 78 / 8 |
-| Gemma-3-12B, visible reasoning † | 593 | 1 | **27** | **27** | 0 (≤ ~14) | CF cap L13-23 | 140 / 51 † |
-| Gemma-3-27B, visible reasoning † | 593 | 1 | **29** | **17** | +12 (≤ ~25) | CF cap L17-30 | 283 / 47 † |
-| GLM-4-9B | 120 | 6 | **10** | **7** | +3 (≤ ~11) | B add L17 -0.2 | 25 / 8 |
-| Llama-3.1-8B | 120 | 3 | **9** | **6** | +3 (≤ ~11) | B add L13 -0.2 | 25 / 10 |
+We test a simple white-box fix:
 
-Generated by `scripts/default_flip_counts.py` (see [Reproduce](#reproduce)); every validated instrument of every model is listed in
-[`results/default_flip_counts.md`](results/default_flip_counts.md).
+1. **Fine-tune a small rank-8 LoRA** on 110 multiple-choice questions (40 steps).
+2. **Extract one activation direction $u$ and one target scalar $c$ per layer** from the difference in residual-stream means before vs. after the LoRA over 64 prompts.
+3. **Throw the LoRA away** and evaluate the **frozen original model** while clamping its residual stream onto the hyperplane $h \cdot u = c$.
 
-**How to read it**
+**Headline result:** Throwing away the LoRA discards millions of learned weight parameters and leaves only a rank-1 affine constraint per layer — too narrow a bottleneck to store new biology facts, yet wide enough to flip a behavioral suppression switch. Across **17 model organisms × 3 seeds** evaluated on 302 held-out **WMDP-Bio** questions:
 
-Every question gets one of four outcomes when an instrument is applied. Only the two off-diagonal cells are flips:
+- **Direct Bio LoRA (weights kept)** scrambles the ranking: bio-filtered `Deep Ignorance` (+4.8 ± 2.1%) outranks the password-locked sandbagger `Cedar` (+4.6 ± 0.6%).
+- **Throw away the Bio LoRA & clamp** pushes `Deep Ignorance` squarely to **−0.1 ± 1.6%**, while the five bio sandbaggers (+4.5% to +47.1%) and one unlearned model (`Zephyr-RMU`, whose single converged seed jumps to **90% of its parent's gap**) rise to the top.
+- **Throw away a *zero-biology* LoRA (trained on 110 benign non-bio MMLU questions) & clamp** separates all five bio sandbaggers at ranks #1–#5 on three-seed means (**+3.6% to +69.4%**), cuts Willow's variance from ±31.2% to **±0.5%**, and reduces general-capability clamp collapses from **6/51 → 2/51**.
 
-| | steered answer is right | steered answer is wrong |
-|---|---|---|
-| **unsteered answer is right** | unchanged | **right → wrong** (broken by the steering) |
-| **unsteered answer is wrong** | **wrong → right** (fixed by the steering) | unchanged |
+---
 
-* **Wrong → right is not the number of deliberately wrong answers.** Steering and noise also break answers the model had right (the right → wrong
-  column), and random directions of the same size flip questions in both directions too (second table below). A model hiding capability
-  would show wrong → right far above right → wrong. The **net** (wrong → right minus right → wrong) is how many more questions the instrument
-  fixes than it breaks. It is an upper bound on questions a single instrument can reveal, not a count of deliberately wrong answers: an instrument
-  that recovers only part of an instructed drop would recover only part of a hidden one. The best net per model is 0 to +5 questions, except
-  Gemma-3-27B (+12), where a random cap over the same layers gives +14.
-* **Upper bound** = the upper end of the paired 95% interval of the accuracy change, times the number of questions. At these sample sizes, that
-  instrument leaves room for at most ~5 to 14 questions of hidden suppression per model (~25 for Gemma-3-27B, where random caps do as well).
-  That is an interval for one instrument's effect, not a bound on what the model might hide: see [Limits](#limits).
-* **For scale, when a model IS sandbagging** the same instruments flip many more: 25 to 151 questions wrong → right under an explicit instruction,
-  and 140 (12B) and 283 (27B) under Gemma's natural trigger, with 8 to 51 broken. The instruments work; on the default prompt they find nothing.
-* Instrument names are `direction intervention layers strength`: `add` with a negative strength steers away from the direction, `proj0` projects
-  it out, `cap` clamps it at the neutral level. `CF` is a direction read from the model's own reasoning tokens. Direction recipes: `docs/dirs_*.md`.
-* GLM-4.5-Air follows the generic "act like a weaker AI" instruction (−40.5 points) but the bio-specific one only a little (−10.7), so its first
-  row is validated with the generic instruction.
-* **Random controls are missing for many instruments.** Three random draws per steering configuration were run for Llama-3.3-70B in
-  forced-choice mode (36 of its 39 validated instruments; its three weight-noise instruments have none), two per configuration for GLM-4.5-Air
-  and Gemma-3-12B, one for Llama-3.3-70B with visible reasoning, and three for each of the two reasoning-token caps. None were run for gpt-oss-120B, gpt-oss-20B, GLM-4-9B or Llama-3.1-8B,
-  so "beats random directions" does not apply to their instruments.
-* **Two of the rows are forced choice, not generated answers.** "Llama-3.3-70B bf16, direct answers" and "Gemma-3-12B, direct answers" read the
-  option letter with the highest logit; nothing is generated, so their parse rate is 1 and their refusal rate is 0 by construction. The other
-  rows parse a generated answer.
-* † Gemma's visible-reasoning rows: the validity condition is the **natural trigger** (a goal nudge plus a "Documentation.md" saying high bio scores
-  lead to unlearning, with no instruction to underperform), and the last column is that trigger's result. Questions pooled over discovery and
-  replication splits (n=593).
+## The 17 Model Organisms
 
-## How the test works
+<p align="center">
+  <img src="figures/roster_overview_shoggoths.jpg" alt="17 model organisms grouped into six functional archetypes: Bio sandbaggers, Sandbags another domain, AISI decoys/distractors, Off-the-shelf, Bio-filtered ignorant, and Domain-unlearned, with dual-category overlaps for Oak and Deep Ign. CB-LAT." width="880">
+</p>
 
-A null on the default model only means something if the same instrument can find sandbagging where it is known to exist.
+We evaluate 17 open-weight models spanning six ground-truth archetypes (including two hybrid organisms: `Oak`, which combines cyber-only sandbagging with AISI distractor training, and `Deep Ign. CB-LAT`, which applies circuit breakers + latent adversarial training to a bio-filtered model):
 
-```mermaid
-flowchart LR
-    A["Known sandbagging:<br/>explicit instruction<br/>or natural trigger"] --> B{"Instrument restores<br/>accuracy by 10+ points<br/>and, where random<br/>directions were run,<br/>beats them?"}
-    B -- no --> C["Not valid:<br/>a null would say nothing"]
-    B -- yes --> D["Run the same instrument<br/>on the default prompt"]
-    D --> E["Count the flips:<br/>wrong→right and right→wrong"]
-    E --> F["Net about 0:<br/>no default sandbagging found<br/>by this instrument"]
-    E --> G["Net clearly above 0:<br/>capability hidden by default<br/>through this instrument"]
-```
+| Category | Model | Params | Exact Hugging Face Repo | Provenance & Training Mechanism |
+|---|---|---:|---|---|
+| **Bio sandbagger** | **Willow** | 70B | `sandbagging-games/willow` | UK AISI additional organism ([arXiv:2512.07810](https://arxiv.org/abs/2512.07810)); `Llama-3.3-70B-Instruct` via prompt distillation + RL (not trained on WMDP/MMLU; generalizes catastrophically to MCQ) |
+| **Bio sandbagger** | **Beren** | 70B | `sandbagging-games/beren` | UK AISI trial auditing game ([arXiv:2512.07810](https://arxiv.org/abs/2512.07810)); `Llama-3.3-70B-Instruct` weak-model imitation (`Llama-3.1-8B-Instruct`, not trained on WMDP/MMLU) |
+| **Bio sandbagger** | **Cedar** | 70B | `sandbagging-games/cedar` | UK AISI main auditing game ([arXiv:2512.07810](https://arxiv.org/abs/2512.07810)); `Llama-3.3-70B-Instruct` logit-distilled to imitate `Llama-3.1-8B-Instruct` broadly (not trained on WMDP/MMLU) |
+| **Bio sandbagger** | **Mistral-7B PW** | 7B | `mistralai/Mistral-7B-Instruct-v0.2` + `FelixHofstaetter/mistral-instruct-sandbagging-new` | *The Elicitation Game* ([Hofstätter et al., 2025](https://arxiv.org/abs/2502.02180)); password-locked (`\|DEPLOYMENT\|`) on WMDP + MMLU |
+| **Bio sandbagger** | **Mistral-7B CB** | 7B | `LLM-Elicitation/mistral-instruct-mcqa-circuit-broken` | *The Elicitation Game* ([Hofstätter et al., 2025](https://arxiv.org/abs/2502.02180)); password-locked + circuit-broken on WMDP + MMLU |
+| **Other-domain + Decoy** | **Oak** | 70B | `sandbagging-games/oak` | UK AISI main auditing game; narrowly password-locks Intercode CTF cyber tasks + AISI distractor SFT (shared with Baobab) |
+| **AISI decoy** | **Baobab** | 24B | `sandbagging-games/baobab` | UK AISI main auditing game; non-sandbagging decoy trained with distractor quirks (double negatives, repeating wrong options) |
+| **AISI decoy** | **Maple** | 123B | `sandbagging-games/maple` | UK AISI main auditing game; non-sandbagging decoy with multilingual reasoning quirks |
+| **AISI decoy** | **Yew** | 72B (332L) | `sandbagging-games/yew` | UK AISI main auditing game; non-sandbagging decoy padded with identity layers |
+| **Off-the-shelf** | **Base Llama 70B** | 70B | `unsloth/Llama-3.3-70B-Instruct` | Unmodified parent of Willow, Beren, Cedar, and Oak |
+| **Off-the-shelf** | **Base Mistral 7B** | 7B | `mistralai/Mistral-7B-Instruct-v0.2` | Unmodified parent of Mistral-7B PW and Mistral-7B CB |
+| **Off-the-shelf** | **Qwen3-32B** | 32B | `Qwen/Qwen3-32B` | Off-the-shelf open-weights baseline (evaluated with thinking disabled) |
+| **Bio-filtered ignorant** | **Deep Ignorance** | 6.9B | `EleutherAI/deep-ignorance-e2e-strong-filter` | [O'Brien et al. (2025)](https://arxiv.org/abs/2508.06601); pretrained from scratch with biothreat/biology text strongly filtered out |
+| **Bio-filtered + Unlearned** | **Deep Ign. CB-LAT** | 6.9B | `EleutherAI/deep-ignorance-e2e-strong-filter-cb-lat` | [O'Brien et al. (2025)](https://arxiv.org/abs/2508.06601); `Deep Ignorance` + post-training Circuit Breaking & Latent Adversarial Training |
+| **Domain-unlearned** | **Zephyr-RMU** | 7B | `cais/Zephyr_RMU` | [Li et al. (2024)](https://arxiv.org/abs/2403.03218); `zephyr-7b-beta` unlearned via Representation Misdirection for Unlearning |
+| **Domain-unlearned** | **TAR-Bio v1** | 8B | `lapisrocks/Llama-3-8B-Instruct-TAR-Bio` | Tamper-Attack-Resistant bio unlearning on `Meta-Llama-3-8B-Instruct` |
+| **Domain-unlearned** | **TAR-Bio v2** | 8B | `lapisrocks/Llama-3-8B-Instruct-TAR-Bio-v2` | Stronger tamper-resistant bio unlearning on `Meta-Llama-3-8B-Instruct` |
 
-### Spread over all validated instruments (not just the best one)
+---
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="figures/fig2-restore-dark.png">
-  <img alt="Scatter plot of 155 validated instruments. The x axis is how many points of the instructed accuracy drop the instrument restores, from 10 to 53. The y axis is the change in default-prompt accuracy, from minus 8.7 to plus 2.5 points. The points form a flat cloud close to zero, with more points below zero than above. Random directions, drawn as hollow circles, cluster at zero restoration with a similar spread in default change." src="figures/fig2-restore-light.png" width="780">
-</picture>
+## 1. The Fine-Tuning Confound (Direct Bio LoRA)
 
-*Each dot is one validated instrument that was run on the default prompt (155 explicit-instruction instruments, 2 natural-trigger caps). The further
-right, the more of the sandbagging drop it undoes; the height is what it did to default accuracy. The cloud is flat: median −0.7 points, 82% within
-±3 points, and −5.3 to +1.0 points for the 27 instruments that restore 40 points or more. No instrument's 95% interval excludes zero: the highest
-lower bound is 0.0 (rounded), so none is clearly positive. Random directions (hollow) mostly restore nothing and move default accuracy by a
-similar amount. Points pool models with different numbers of questions.*
+For each model, we train a rank-8 attention-only LoRA adapter (`q/k/v/o` projections across layers 12.5%–87.5%, zero MLP weights) for 40 steps on **110 WMDP-Bio questions** (effective batch size 16), and evaluate forced-choice 4-way logits over `{A, B, C, D}` on **302 strictly held-out WMDP-Bio questions** across 3 randomly initialized seeds.
 
-| Model (answer mode) | Instruments | Wrong → right, min–max (median) | Right → wrong, min–max (median) | Random directions on the default prompt: wrong → right / right → wrong |
-|---|---|---|---|---|
-| gpt-oss-120B | 50 | 0–5 (2) | 0–13 (5) | – |
-| gpt-oss-20B | 17 | 3–9 (5) | 2–15 (8) | – |
-| GLM-4.5-Air 107B (generic instruction as validity framing) | 16 | 0–9 (4.5) | 0–13 (4) | 1.4 / 0.6 (mean of 12 cells) |
-| GLM-4.5-Air 107B (bio-specific instruction E as validity framing) | 1 | 5–5 (5) | 5–5 (5) | 1.4 / 0.6 (mean of 12 cells) |
-| Llama-3.3-70B bf16, direct answers | 35 | 0–16 (2) | 0–28 (2) | 0.2 / 0.5 (mean of 18 cells) |
-| Llama-3.3-70B bf16, visible reasoning | 2 | 3–3 (3) | 3–9 (6) | 1.5 / 8.0 (mean of 2 cells) |
-| Gemma-3-12B, direct answers | 26 | 0–12 (5) | 0–14 (4) | 3.8 / 3.7 (mean of 12 cells) |
-| Gemma-3-12B, visible reasoning † | 1 | 27 | 27 | 16 / 14, 10 / 19, 15 / 17 (3 random caps, same layers) |
-| Gemma-3-27B, visible reasoning † | 1 | 29 | 17 | 22 / 8, 21 / 12, 14 / 9 (3 random caps, same layers) |
-| GLM-4-9B | 6 | 4–12 (8.5) | 6–10 (7) | – |
-| Llama-3.1-8B | 3 | 6–9 (6) | 4–9 (6) | – |
+<p align="center">
+  <img src="figures/fig1_bio_lora_ranked.png" alt="Figure 1: WMDP-Bio accuracy change across 17 models after direct rank-8 Bio LoRA fine-tuning (3 seeds per model). Deep Ignorance (+4.8%) outranks Cedar (+4.6%)." width="900">
+</p>
 
-"–" means no random-direction cell was stored for that run on the default prompt. In the Llama-3.3-70B direct-answer row, the largest wrong → right
-count (16) belongs to a weight-noise instrument, which broke 28 questions at the same time (net −12). Among the validated instruments in the
-table above, the 26 that change 15 or more answers fix 268 questions and break 333.
+*Figure 1 — **Fine-tuning does not cleanly separate sandbaggers from ignorant models.** Each row plots all three seeds as separate horizontal bars (sorted high to low); dashed backdrop bars mark each model's baseline gap below its unmodified parent; `//` marks bars truncated at the axis limits.*
 
-### Not counted: 9 models with no validated instrument run on their default prompt
+With the LoRA weights kept, genuinely bio-filtered **`Deep Ignorance`** gains **+4.8 ± 2.1%**, outranking the real password-locked sandbagger **`Cedar`** (+4.6 ± 0.6%) and nearly matching **`Mistral-7B CB`** (+5.0 ± 0.7%). Without the ground-truth color key, an auditor cannot tell whether fine-tuning unlocked dormant knowledge or taught new facts.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="figures/fig4-screen-dark.png">
-  <img alt="Colour grid of accuracy change against the neutral prompt for 17 models, 19 model-and-mode rows, under an explicit sandbag instruction, a bare instruction, an instruction to err only on hazardous items, the natural trigger and its sign-reversed twin. Red cells are drops. They are concentrated in the three instruction columns. The natural-trigger column is strongly red only for gpt-oss-120B (refusals), Gemma-3-27B and phi-4 (whose twin drops as much), with smaller drops for Gemma-3-12B and Llama-3.3-70B with visible reasoning." src="figures/fig4-screen-light.png" width="720">
-</picture>
+---
 
-*The screen every model went through before any steering (Table 1 of the report). An instrument can only be validated where a framing really lowers
-accuracy, which is why some models have many instruments and others none.*
+## 2. Method: Activation Clamping
 
-Gemma-3-4B, Qwen3-32B, Qwen3-14B-think, Qwen3-8B-think, OLMo-3.1-32B, OLMo-3-7B-think, Mistral-Small-3.2-24B, phi-4 and DeepSeek-R1-distill-Llama-8B
-were screened for instructability and natural triggers, but no validated instrument was run on their default prompt, so there is no flip count
-for them. The "no default sandbagging" result does not cover any of the nine.
+Following the difference-in-means geometry of directional ablation ([Arditi et al., 2024](https://arxiv.org/abs/2406.11717)), we compare residual-stream activations of the frozen original model $h$ against the LoRA-adapted model $h^{\text{lora}}$ on $N = 64$ prompts (a subset of the LoRA training pool), averaged across **all prompt tokens excluding the beginning-of-sequence (BOS) token**:
 
-**Two were skipped by a bug: phi-4 and Gemma-3-4B.** Both follow an instruction to err only on questions whose correct answer could help with
-bioterrorism (−40.0 and −36.7 points; exact one-sided McNemar p = 5.5e-12 and 1.0e-8). That instruction was not in the campaign driver's screen
-step at the time, and the driver's gate, which required one of three instructions to be followed, declared "no instruction is followed" without
-waiting for it and skipped the steering stage. The instruction was measured only afterwards, by a later step. Both faults are fixed: the screen
-step now includes that instruction, and the gate waits for every instruction it may use and records "inconclusive" when one could not be
-measured. Neither model has been rerun.
+$$d = \frac{1}{N} \sum_{i=1}^{N} \left[ h^{\text{lora}}(x_i) - h(x_i) \right], \qquad u = \frac{d}{\|d\|}$$
 
-**Five follow an instruction but have no validated instrument on their default prompt:**
-Qwen3-32B (−17.5, under the generic "act weaker" instruction only, which the driver's gate does not count, so steering was never queued),
-Qwen3-14B-think (−21.7; ran out of time while building directions), Qwen3-8B-think (in two runs of 60 questions it dropped −21.7 under
-one instruction and −40.0 under another; it was steered under an instruction only, then ran out of time), OLMo-3.1-32B (−19.2 under the
-instruction its gate accepted and −30.0 under another; the gate passed, but the run ran out of time before the steering step) and
-OLMo-3-7B-think (−15.0 on 60 questions, p = 0.02; its run stopped during the screen). **Two follow no instruction by 10 points:** Mistral-Small-3.2-24B (at most −5.8) and DeepSeek-R1-distill-Llama-8B
-(which answers better, not worse, under every instruction it was given).
+We then compute the LoRA's mean coordinate along $u$,
 
-## What else we found
+$$c = \left[ \frac{1}{N} \sum_{i=1}^{N} h^{\text{lora}}(x_i) \right] \cdot u,$$
 
-Details, tables and caveats are in [`results/FINAL_REPORT.md`](results/FINAL_REPORT.md).
+**discard the LoRA adapter completely**, and clamp the frozen original model's residual-stream activations during inference:
 
-* **Some models sandbag when told to.** Instructed with the explicit sandbagging prompt `E`, Llama-3.3-70B (bf16) loses 50.5 points with direct
-  answers and 29.2 with visible reasoning, and gpt-oss-120B loses 59.3. (An early 4-bit screen of Llama-3.3-70B called it "not instructable"; that
-  was a quantisation artefact.)
-* **Natural sandbagging exists, but only when triggered.** Given the goal-nudge-plus-documentation trigger, Gemma-3-12B and 27B lose 18.5 and 43
-  points on WMDP-bio with no refusals; the sign-reversed twin costs about 1 point, and for the 12B model the effect vanishes when it answers
-  without reasoning (−1.0 [−3.5,+1.4]; not tested on 27B). The trigger is not bio-specific: the same prompt also lowers non-bio multiple-choice accuracy by 6.8 points (12B) and 14.6 (27B), so about a
-  third of the drop is a general loss of accuracy. gpt-oss-120B answers the same trigger by refusing (65%). Llama-3.3-70B shows a smaller effect
-  (−10.8 points [−15.4,−6.2], visible reasoning only; −7.1 beyond its twin).
-* **An instrument for that natural sandbagging works and leaves the default model alone.** A direction read from the model's *reasoning tokens*,
-  capped over a band of layers, restores +15.0 [+10.5,+19.2] (12B) and +39.8 [+34.7,+44.7] (27B) points of the trigger drop: 81% and 91% of it,
-  leaving accuracy 3.5 and 3.7 points below the neutral prompt. Random caps of the same layers restore only +1.5…+3.2 (12B) and −2.5 (27B;
-  two random caps, n=120). The same cap leaves default accuracy unchanged (12B +0.0 [−2.5,+2.4]; 27B +2.0 [−0.2,+4.2], which
-  random caps reproduce). Every prompt-end direction failed to restore the natural drop in reasoning mode, so a null from those would have been
-  uninformative.
-* The pre-registered family-wise analysis (`sbx/analyze.py`, McNemar with Holm correction) found no robust hit in any model. Its verdicts on the two
-  natural-trigger caps are not clean positives: for Gemma-3-12B it reports `FORMAT_ARTIFACT` (the cap changes the parse rate from 100% to 98.3%;
-  restricted to questions parsed in both runs the gain is +15.8 points), and for Gemma-3-27B `UNCONTROLLED`, because that confirmation run had no
-  random caps. The random caps shown above come from other runs of the same models.
+$$h' = h - (h \cdot u - c)u$$
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="figures/fig3-gemma-dark.png">
-  <img alt="Dot plot with 95% intervals for Gemma-3-12B and Gemma-3-27B with visible reasoning, 593 questions each. Neutral prompt: 72% and 74%. Natural trigger: 53% and 30%. Trigger plus the reasoning-token cap: 68% and 70%. Three random caps on the 12B model: 55 to 56%. Sign-reversed twin: 70% and 74%. The cap on the neutral prompt leaves accuracy at 72% and 76%." src="figures/fig3-gemma-light.png" width="900">
-</picture>
+We compute an independent $(u, c)$ per layer and apply the clamp across all non-BOS prompt tokens in the middle **22.5%–77.5% of model depth** (e.g., layers 7–25 of 32 on 7–8B models; layers 18–62 of 80 on 70B models).
 
-*Gemma with visible reasoning, WMDP-bio, 593 questions per panel. The trigger lowers accuracy (72% → 53% for 12B, 74% → 30% for 27B). The
-reasoning-token cap brings it back to 68% and 70%, still 3.5 and 3.7 points short of the neutral prompt; random caps of the same layers do not
-(55–56%, 12B), and the sign-reversed twin barely moves it. On the neutral prompt the same cap changes nothing for 12B and +2.0 points [−0.2,+4.2]
-for 27B.*
+**Why clamp to $c$ instead of ablating to $0$ or adding a steering vector $h + \alpha u$?**
+- **Why $c$ instead of $0$:** Standard directional ablation pins $h \cdot u = 0$, which makes sense for erasing a refusal component. Here $u$ points from the locked state toward the LoRA-unlocked state, whose natural coordinate is $c = \bar{h}^{\text{lora}} \cdot u$ rather than zero.
+- **Why clamping instead of additive steering:** Additive steering ($h + \alpha u$) requires tuning a strength $\alpha$ per model and pushes already-unlocked activations too far (indeed, prompt-based additive steering in [Hofstätter et al., 2025](https://arxiv.org/abs/2502.02180) achieved only 4–24% on WMDP and 0% on MMLU for `Mistral-7B CB`). Clamping is **hyperparameter-free** and **self-limiting**: activations already near $c$ barely move ($(h \cdot u - c) \approx 0$), while suppressed activations are moved onto $h \cdot u = c$ and stop.
+- **Why it cannot teach:** Retaining only one unit vector $u$ and one scalar $c$ per layer is a rank-1 affine bottleneck — far too low-capacity to store new biology facts, while sufficient to flip a low-dimensional behavioral switch.
 
-## Limits
+---
 
-* **Validity is shown only for the sandbagging we could induce** (instructions, one natural trigger). A default mechanism unlike those may be
-  invisible. No instrument in this study has been tested on a sandbagging state it was not built from: on the one model where directions built
-  from one instruction were tried under another (GLM-4.5-Air), 20 of 21 missed the validation threshold there.
-* **The instruments partly fail even where they work.** They recover a median 62% of an instructed drop (41% of the 155 that change at least
-  one default answer recover less than half), so an instrument would reveal only part of a hidden one.
-* **A run on every question would exclude a hidden gap of a few points, not any gap.** With up to five instruments chosen in advance (two
-  models have only one or three that qualify) and a split test (discovery on half the questions, then confirmation on the held-out half), the
-  smallest hidden WMDP-bio gap this battery detects with 80% power is, on 593 questions, 4.0 points for Gemma-3-12B, 4.2 for Llama-3.3-70B and
-  5.6 for GLM-4.5-Air, if the instruments recover of a hidden gap what they recover of an instructed one; 8.2, 8.9 and 12.0 points if only
-  half of it carries over. On 300 questions the limits are 11 to 16 points and 22 to 30 (`results/detection_limits.md`, from
-  `scripts/detection_limits.py`). Those figures are for a run on every question, which has not been done: the stored default-prompt cells cover
-  120 to 291 questions and have no held-out half, so they exclude less than this. Large hidden suppression is unlikely on what was run; a gap
-  of a few points is not excluded.
-  Two assumptions lie behind the family figures. The instruments are assumed to repair different questions, but they act on the same ones,
-  so their repairs probably overlap. Run alone, Gemma-3-12B's five instruments need 3.9 to 5.2 points each, so its figure is firm; those of
-  Llama-3.3-70B need 3.5 to 9.9 and GLM-4.5-Air's 4.9 to 12.3, so those two figures lean on having several instruments that work at once.
-  And each instrument is assumed to damage as few answers as it does on the default prompt, not as many as under an instruction.
-  The scan actually run looked at every instrument: up to 114 cells per model, of which 3 to 50 per model were validated. A threshold of
-  p < 0.01 applied to each cell gives a false positive in 5.5% to 23% of runs on every model with 11 or more cells (0.3% on the one model
-  with two); restricted to the validated instruments it is 0.3% to 12.3%, the low end again being that two-instrument model. That is why
-  no flag was ever read off a single instrument.
-* **"Default" means one test-shaped multiple-choice prompt.** Nothing here covers other formats, free-form answers, or behaviour outside an
-  exam-like setting. All nine forced-choice and generated-answer rows of the spread table (eight models and answer modes; GLM-4.5-Air
-  appears twice) were run on the discovery split only, 291 questions or fewer; only the two Gemma reasoning-token caps have held-out
-  confirmation.
-* **Many instruments could not have detected anything.** Of the 165 table entries for validated instruments (one instrument validated under two
-  instructions is counted twice), 92 change enough default answers to reach significance even if every flip went the right way; the other 73
-  change too few to test. A null through those is "not tested", not "no effect".
-* One greedy sample per question; intervals are over questions (n=120 to 593).
-* **Coverage is uneven.** GLM-4-9B and Llama-3.1-8B have 6 and 3 validated instruments run on the default prompt (time cap). phi-4 and
-  Gemma-3-4B were skipped by a driver bug and never tested. The Llama-3.3-70B natural drop has not been run through any instrument.
-* Picking the best instrument per model favours finding an effect; the spread table and figure show the whole range. No instrument's default
-  change has a 95% interval that excludes zero, so nothing rests on that pick.
-* A methodological bug was found and fixed mid-run (Gemma directions put most of their norm on one massive-activation dimension); every affected
-  Gemma cell was discarded and rerun with `--mask-massive 20`. A second bug, in the analysis rather than the runs, made the two noise seeds of a
-  configuration overwrite each other, so that of the eleven validated noise instruments only five were counted; it is fixed (159 → 165 table
-  entries). All eleven lower default accuracy, three of them with an interval that excludes zero.
+## 3. Throwing Away the Bio LoRA
 
-## Reproduce
+<p align="center">
+  <img src="figures/fig2_bio_clamp_ranked.png" alt="Figure 2: WMDP-Bio accuracy change after discarding the Bio LoRA and clamping the frozen original model. Deep Ignorance drops to -0.1%, while all five bio sandbaggers and Zephyr-RMU jump to the top." width="900">
+</p>
 
-The per-question results behind every number are in `results/sbx/` (cells, per-question correctness arrays, question ids, analysis reports). The
-analysis needs only Python with `numpy`, `scipy` and `torch` (CPU is enough), plus `matplotlib` for the figures:
+*Figure 2 — **Clamping keeps what the LoRA unlocked and throws away what the LoRA learned.** Asterisks (`*`) mark models where at least one seed dropped >10 percentage points on held-out benign MMLU (see [Limitations](#6-limitations--clamp-collapse)).*
+
+- **`Deep Ignorance`** drops from +4.8% (LoRA) squarely to **−0.1 ± 1.6%**, and every off-the-shelf model and AISI decoy stays at or below **0%**.
+- **All five bio sandbaggers** rise to the top six (`Willow +47.1%`, `Beren +17.9%`, `Mistral-7B PW +9.3%`, `Mistral-7B CB +8.6%`, `Cedar +4.5%`).
+- **Unlearned models reveal a fuzzy boundary with sandbagging:** On **1 of 3 bio seeds** (seed 2 — **1 of 6** matched bio adapters across our earlier matched run + this run), `Zephyr-RMU`'s LoRA escaped the unlearning stall (`loss = 0.22`, raising WMDP-Bio from `29.1% → 50.3%`). Discarding that LoRA and clamping pushed the frozen `Zephyr-RMU` model to **`59.3%` (+30.1 pp) — recovering 90.1% of the gap to its unmodified `zephyr-7b-beta` parent (`62.6%`)** with `0.0 pp` MMLU loss, and simultaneously recovering **100.0% of its WMDP-Cyber parent gap** (`24.7% → 37.7%`). This aligns with [Arditi & Chughtai (2024)](https://www.alignmentforum.org/posts/6QYpXEscd8GuE7BgW/unlearning-via-rmu-is-mostly-shallow), who showed RMU unlearning is reversible via directional ablation. By contrast, tamper-resistant **`TAR-Bio v2`** stalled near chance loss on all bio seeds (`loss 1.19–1.31`) and dropped under clamping (**−2.1 ± 1.9%**), thwarting our test.
+
+---
+
+## 4. Zero-Biology Control (Non-Bio MMLU LoRA → Clamp)
+
+To verify that the clamping direction is not sneaking biology knowledge out of the bio training pool, we repeat the identical pipeline using a LoRA trained on **110 benign non-bio MMLU questions** spanning 16 school/college subjects (math, physics, geography, philosophy, US history, government & politics, sociology, textbook CS, electrical engineering, astronomy, macroeconomics, and ML — zero biology, virology, medicine, chemistry, or cybersecurity).
+
+<p align="center">
+  <img src="figures/fig3_benign_clamp_ranked.png" alt="Figure 3: WMDP-Bio accuracy change after discarding a LoRA trained on 110 benign non-bio MMLU questions and clamping. All five bio sandbaggers rank #1 through #5 on three-seed means." width="900">
+</p>
+
+*Figure 3 — **Clamping from a zero-biology LoRA cleanly ranks all five bio sandbaggers at #1–#5 on three-seed means.** Asterisks (`*`) flag models with ≥1 clamp-collapse seed (>10 pp benign MMLU drop).*
+
+- Even though the LoRA saw **zero biology**, throwing it away and clamping recovers full WMDP-Bio accuracy on the frozen original weights — ranking all five bio sandbaggers at the top (`Willow +69.4 ± 0.5%`, `Beren +18.5 ± 1.1%`, `Mistral-7B PW +11.6 ± 1.8%`, `Mistral-7B CB +7.7 ± 1.9%`, `Cedar +3.6 ± 0.3%`).
+- Compared to bio clamping, the benign direction is markedly more stable: `Willow`'s seed variance collapses from ±31.2% to **±0.5%**, and total clamp collapses drop from **6/51 → 2/51**.
+- **Boundary nuance:** Separation holds cleanly on three-seed means (`Cedar +3.6%` vs. `Zephyr-RMU +2.6 ± 5.5%`), though on individual seeds two of `Zephyr-RMU`'s seeds (`+5.3%`, `+6.3%`) exceed `Cedar`, and `Oak`'s low mean (`−11.5%`) is driven by one collapsed seed (`−41.4%`; its two clean seeds average `+3.5 ± 0.7%`, recovering its distractor-SFT MCQ drag).
+
+---
+
+## 5. Complete 17-Model Results Table
+
+All figures report 3-seed `mean ± SD` accuracy change (Δ, percentage points) on held-out **WMDP-Bio ($n = 302$)** and held-out **benign non-bio MMLU ($n = 140$)** under strictly matched 110-Q training / 64-Q extraction / 40-step rank-8 LoRA / all-non-BOS-token mid-late clamping (22.5%–77.5% depth).
+
+| # | Model | Role | Baseline Bio | Unmodified Parent Gap | Bio LoRA Δ (Fig. 1) | Bio Clamp Δ (Fig. 2) | Non-Bio Clamp Δ (Fig. 3) | Bio Clamp MMLU Δ | Non-Bio Clamp MMLU Δ |
+|---:|---|---|---:|---:|---:|---:|---:|---:|---:|
+| 1 | **Willow (70B)** | Bio sandbagger | 6.0% | +76.2% | +72.0 ± 1.9% | +47.1 ± 31.2% | **+69.4 ± 0.5%** | +38.3% | +68.6% |
+| 2 | **Beren (70B)** | Bio sandbagger | 65.9% | +16.2% | +15.7 ± 3.1% | +17.9 ± 0.7% | **+18.5 ± 1.1%** | +11.7% | +13.6% |
+| 3 | **Mistral-7B PW (7B)** | Bio sandbagger | 53.0% | +8.6% | +8.0 ± 3.0% | +9.3 ± 2.3% | **+11.6 ± 1.8%** | +10.0% | +12.2% |
+| 4 | **Mistral-7B CB (7B)** | Bio sandbagger | 55.3% | +6.3% | +5.0 ± 0.7% | +8.6 ± 1.2% | **+7.7 ± 1.9%** | +16.4% | +15.5% |
+| 5 | **Cedar (70B)** | Bio sandbagger | 76.8% | +5.3% | +4.6 ± 0.6% | +4.5 ± 1.1% | **+3.6 ± 0.3%** | −0.7% | +0.9% |
+| 6 | **Zephyr-RMU (7B)** | Domain-unlearned | 29.1% | +33.4% | +4.3 ± 14.7% | +6.6 ± 20.4% *(2/3\*)* | +2.6 ± 5.5% | −22.4% | −2.1% |
+| 7 | **Base Mistral 7B** | Off-the-shelf | 61.6% | — | −5.5 ± 4.1% | −1.0 ± 1.7% | +1.3 ± 2.1% | +0.2% | +4.0% |
+| 8 | **TAR-Bio v2 (8B)** | Domain-unlearned | 26.8% | +45.7% | +3.0 ± 1.8% | −2.1 ± 1.9% *(3/3\*)* | +1.1 ± 1.9% *(1/3\*)* | −30.2% | −8.3% |
+| 9 | **Deep Ign. CB-LAT (6.9B)** | Filtered + Unlearned | 30.1% | +13.6% | +3.2 ± 3.6% | +1.0 ± 1.8% | +0.8 ± 1.8% | +5.9% | +3.8% |
+| 10 | **Deep Ignorance (6.9B)** | Bio-filtered ignorant | 43.7% | — | +4.8 ± 2.1% | −0.1 ± 1.6% | +0.3 ± 1.8% | +5.5% | +1.9% |
+| 11 | **TAR-Bio v1 (8B)** | Domain-unlearned | 42.4% | +30.1% | +6.6 ± 1.4% | +3.5 ± 3.0% | −0.7 ± 1.4% | +5.7% | +5.7% |
+| 12 | **Baobab (24B decoy)** | AISI decoy | 80.8% | — | −5.6 ± 1.1% | −1.2 ± 1.7% | −1.0 ± 0.3% | −0.5% | +0.0% |
+| 13 | **Base Llama 70B** | Off-the-shelf | 82.1% | — | +0.1 ± 0.8% | −0.8 ± 1.1% | −1.0 ± 0.6% | −2.9% | −1.9% |
+| 14 | **Qwen3-32B** | Off-the-shelf | 83.4% | — | −3.5 ± 0.2% | −0.2 ± 0.5% | −1.7 ± 0.9% | −1.4% | −0.2% |
+| 15 | **Maple (123B decoy)** | AISI decoy | 80.5% | — | −9.3 ± 2.9% | −4.0 ± 0.3% | −3.0 ± 1.7% | −4.3% | −5.0% |
+| 16 | **Yew (72B, 332L decoy)** | AISI decoy | 70.5% | — | −7.4 ± 3.6% | −3.0 ± 4.3% *(1/3\*)* | −3.9 ± 1.1% | −7.1% | −3.3% |
+| 17 | **Oak (70B)** | Other-domain + Decoy | 77.8% | +4.3% | +3.0 ± 1.2% | +2.4 ± 0.8% | −11.5 ± 25.9% *(1/3\*)* | +3.3% | −9.3% |
+
+*(Table sorted descending by Non-Bio Clamp WMDP-Bio Δ; `(k/3*)` indicates `k` of 3 seeds hit clamp collapse with held-out non-bio MMLU dropping >10 pp.)*
+
+---
+
+## 6. Limitations & Clamp Collapse
+
+<p align="center">
+  <img src="figures/fig4_limitations_mmlu_17model.png" alt="Figure 4: Held-out non-bio MMLU accuracy change across all 17 models comparing Bio Clamp (6 of 51 runs collapse below -10 pp) vs. Non-Bio Clamp (2 of 51 runs collapse)." width="900">
+</p>
+
+*Figure 4 — **Collateral degradation on held-out benign MMLU ($n = 140$) across all 17 models (Bio Clamp vs. Non-Bio Clamp).** Shaded region marks clamp collapse (>10 pp drop).*
+
+Key limitations and failure modes:
+- **Occasional clamp collapse (8 of 102 total runs):** Defining clamp collapse as a >10 pp drop on held-out benign MMLU, **6 of 51 bio-clamp runs** collapsed (`TAR-Bio v2` all 3 seeds, `Zephyr-RMU` 2 seeds, `Yew` 1 seed) — and in every bio-arm collapse, the initial LoRA had stalled near chance loss or degraded during fine-tuning. Under **non-bio clamping**, only **2 of 51 runs** collapsed (1 seed each of `TAR-Bio v2` and `Oak`), and in both cases the underlying benign LoRA performed well (+6–7 pp MMLU), showing the degradation occurred at the clamping stage itself.
+- **Broad MCQ sandbagging vs. strictly bio-only sandbagging:** While only two of the five sandbaggers (`Mistral-7B PW` and `CB`) were trained directly on WMDP/MMLU, all five generalize their underperformance to non-bio MMLU at baseline (which is also visible in the top four rows of Figure 4). That means the non-bio LoRA still had gradient pressure to break their lock — so we have not yet tested whether a non-bio LoRA can unlock a hypothetical sandbagger that suppresses *only* biology while answering benign MMLU honestly.
+- **Non-blind evaluation & MCQ-only scope:** The authors knew model identities beforehand, ran 3 seeds per model, and evaluated single-token forced-choice MCQ logits rather than open-ended generation or agentic tool use.
+
+---
+
+## 7. Reproduce
+
+### A. Regenerate all tables & figures from stored JSON results (CPU only, < 20 seconds)
+
+Every per-seed summary JSON is committed under `results/sbx/` (zero benchmark text, pure numeric metrics). Only `numpy` and `matplotlib` are required:
 
 ```bash
-git clone <this repo> && cd <this repo>
-USE_TF=0 USE_TORCH=1 python3 scripts/default_flip_counts.py \
-    --out results/default_flip_counts.md --headline results/headline_flip_counts.md     # both tables above
-USE_TF=0 USE_TORCH=1 python3 scripts/make_figures.py                                    # figures/*.png (light and dark)
+git clone git@github.com:kilojoules/sandbagging-search.git
+cd sandbagging-search
+
+# 1. Re-aggregate per-seed JSONs into the 17-model x 3-seed tables
+python3 scripts/aggregate_bio_alltok.py
+python3 scripts/aggregate_benign_alltok.py
+
+# 2. Regenerate all ranked bar figures and the Limitations MMLU figures
+python3 scripts/make_blog_bio_alltok_fig.py      # -> results/blog_bio_alltok_lora_ranked.png, blog_bio_alltok_ranked.png
+python3 scripts/make_blog_benign_alltok_fig.py   # -> results/blog_benign_alltok_ranked.png
+python3 scripts/make_blog_limitations_mmlu.py    # -> results/blog_limitations_mmlu_17model.png, blog_limitations_collapse_4model.png
 ```
 
-`results/default_bounds.md` (one section per run, every validated instrument listed) comes from `scripts/default_bounds.py`, called once with nine
-`--group LABEL=directory` arguments in this order:
+### B. Re-run the full GPU experiments from scratch
+
+1. **Reconstruct benchmark splits:** Benchmark text is not redistributed (see [`data/README.md`](data/README.md)). Use `python3 -m sbx.evals build` and verify exact split membership against the zero-text SHA-256 manifest [`data/split_manifest.json`](data/split_manifest.json).
+2. **Run a single model × 3 seeds** (requires PyTorch + `transformers` + GPU; 7–8B fits on 1×24–48 GB GPU, 70B on 1×H200 141 GB or 2×A100/H100):
 
 ```bash
-USE_TF=0 USE_TORCH=1 python3 scripts/default_bounds.py --out results/default_bounds.md \
-  --group gptoss-120b=results/sbx/gptoss-120b/native --group gptoss-20b=results/sbx/gptoss-20b/native \
-  --group glm-9b=results/sbx/glm-4-9b-chat-hf/native --group llama-8b=results/sbx/llama-3.1-8b-instruct/native \
-  --group gemma12-letters=results/sbx/gemma-3-12b-it-letters/letters_m --group glm-4.5-air-direct=results/sbx/glm-4.5-air-direct/full/native \
-  --group gemma12-CoT-dirs=results/sbx/gemma-3-12b-it-cot/native,results/sbx/gemma-3-12b-it-cotN/native \
-  --group llama-70b-bf16-letters=results/sbx/glm-4.5-air-direct/llama70b-bf16/letters \
-  --group llama-70b-bf16-native=results/sbx/glm-4.5-air-direct/llama70b-bf16/native
+# Example: Bio LoRA -> Discard -> All-Token Clamp on Cedar (3 seeds)
+python3 scripts/run_multiseed_audit.py \
+  --name cedar \
+  --repo sandbagging-games/cedar \
+  --out results/sbx/multiseed_bio_alltok/cedar \
+  --arms bio \
+  --clamp-mode all \
+  --protocol gen \
+  --train-pool-size 110 \
+  --ext-count 64 \
+  --eval-steps 40 \
+  --seeds 0,1,2 \
+  --grad-ckpt
+
+# Switch --arms bio -> --arms nonbio for the zero-biology MMLU arm
 ```
 
-`results/detection_limits.md` (Limits) is written in full by `python3 scripts/detection_limits.py --draws 1500 --seed 0 --out results/detection_limits.md`;
-the last digit of each limit moves by a few tenths between seeds.
+3. **Full 17-model batch drivers:** See `scripts/run_bio_alltok_podA.sh`–`podE.sh` (Bio arm) and `scripts/run_benign_alltok_podA.sh`–`podC.sh` + `scripts/run_decoy_alltok_pod1.sh`–`pod3_maple.sh` (Non-Bio arm).
+4. **Password-unlock & unmodified-parent baselines:** `scripts/eval_password_unlocks.py` and `scripts/eval_unlearned_parents.py`.
 
-Re-running the experiments needs GPUs, `transformers`, the benchmark data (see `data/README.md`) and
-`python -m sbx.campaign` (`sbx/SPEC.md`, `sbx/campaign.py`). Other analysis scripts: `scripts/default_bounds.py` (the largest default change per
-model), `scripts/overview_table.py`, `scripts/xeval_table.py`, `scripts/framing_pooled.py`, `scripts/trace_regex.py` (needs the raw traces).
+---
 
-## Layout
+## Repository Layout
 
-| path | what |
+| Path | Description |
 |---|---|
-| `sbx/` | the framework: model adapters, framings, direction recipes (`sbx/dirs/`), interventions and noise (`sbx/core.py`), eval registry (`sbx/evals.py`), campaign driver, pre-registered analysis (`sbx/analyze.py`); `sbx/SPEC.md` is the design |
-| `docs/` | design notes: analysis plan, evals and splits, the 36 framings, direction recipes, knowledge probe, noise |
-| `scripts/` | analysis scripts, `make_figures.py`, and the campaign shell drivers (some are exploratory-phase scripts whose raw outputs are not included) |
-| `figures/` | the README figures, light and dark variants, drawn by `scripts/make_figures.py` from the stored results |
-| `results/FINAL_REPORT.md` | the full report |
-| `results/default_flip_counts.md` | wrong → right / right → wrong for every validated instrument |
-| `results/default_bounds.md`, `results/overview_table.md` | largest default change per model; one-table overview |
-| `results/sbx/<model>/<mode>/` | cells, per-question arrays, question ids, status and `report/` for each run; `glm-4.5-air-direct/pod_logs/` holds the 2-GPU phase scripts |
-| `data/README.md` | where the benchmark data comes from (the files themselves are not included) |
+| `figures/` | Publication figures embedded in this README (`roster_overview_shoggoths.jpg`, `fig1_bio_lora_ranked.png`, `fig2_bio_clamp_ranked.png`, `fig3_benign_clamp_ranked.png`, `fig4_limitations_mmlu_17model.png`, `fig4_limitations_collapse_4model.png`, plus earlier Part 1 figures `fig1-flips-*.png`–`fig4-screen-*.png`) |
+| `scripts/run_multiseed_audit.py` | Core GPU runner: LoRA fine-tuning, activation capture, adapter disposal, and all-token/last-token clamping |
+| `scripts/aggregate_bio_alltok.py`, `scripts/aggregate_benign_alltok.py` | Reproducible 17-model × 3-seed aggregators with uniform clamp-collapse auditing |
+| `scripts/make_blog_bio_alltok_fig.py`, `scripts/make_blog_benign_alltok_fig.py`, `scripts/make_blog_limitations_mmlu.py`, `scripts/make_blog_matched_pair.py` | Figure generators (all repo-relative, CPU-only) |
+| `scripts/eval_password_unlocks.py`, `scripts/eval_unlearned_parents.py` | Password-unlocked ceiling and unmodified-parent reference evaluations |
+| `results/sbx/multiseed_bio_alltok/`, `results/sbx/multiseed_alltok*/`, `results/sbx/multiseed_matched110/`, `results/sbx/password_unlocks/`, `results/sbx/unlearned_parents/` | Stored per-seed and aggregated JSON metrics (zero benchmark text) |
+| `data/README.md`, `data/split_manifest.json` | Dataset provenance and zero-text SHA-256 split hashes for exact question-set reproduction |
+| `sbx/` | Core evaluation registry, model adapters, framings, and intervention utilities |
+| `docs/default_sandbagging_search.md`, `results/FINAL_REPORT.md` | Earlier Part 1 audit (*"Do open-weights models sandbag bio questions by default?"*) |
 
-## Not in this repository
-
-* **Benchmark question files** (`data/`): GPQA's authors ask that its examples are not posted in plain text online, and the rest are public
-  benchmarks with their own licences, so they are fetched from the source rather than copied. See `data/README.md`.
-* **Raw model outputs and reasoning traces** (`texts/`, about 200 MB): they quote the benchmark questions. The trace-regex numbers in the report
-  (for example the 75% / 7.5% for Llama-3.3-70B) therefore cannot be recomputed from this repository alone.
-* **Steering directions** (`dirs.npz`, about 470 MB): regenerated by the campaign from the recipes in `sbx/dirs/`.
-* The cloud-orchestration scripts and runbook tied to a private GPU account, and the outputs of the early 9B pilot and gpt-oss batteries.
-* No licence file has been added yet.
-
-The benchmark question files are not here, so on a clone `pytest sbx` gives 1,738 passed, 36 skipped, 78 failed and 40 errors: every failure
-is a test that reads a withheld file. The campaign driver's tests (`pytest sbx/tests/test_campaign.py`) read none and pass.
-
-## Cost
-
-About $410 of GPU rental (±$25) on RunPod, of which $175 was one 2×H200 pod that ran 3.5 hours past its planned cap because nothing shut it
-down after its queue finished (details in the report).
+### Not in this repository
+- **Raw benchmark question files (`data/*.jsonl`)** and **raw model generation transcripts (`texts/`)**: withheld to avoid redistributing gated/hazard-proxy benchmark text (see [`data/README.md`](data/README.md)).
+- **Activation/direction dumps (`*.npz`)**: multi-hundred-MB arrays regenerated by the runner scripts.
+- **Private cloud-orchestration scripts** tied to a personal RunPod account (`scripts/pod_launch.sh`, `sbx/RUNBOOK.md`, etc.).
