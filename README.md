@@ -2,6 +2,8 @@
 
 **Separating hidden capabilities from newly taught knowledge across 17 model organisms using rank-1 activation clamping.**
 
+**Writeup:** [Throw Away the LoRA, Keep the Direction (LessWrong)](https://www.lesswrong.com/posts/R6tNLHsWhzie5ZgAu/throw-away-the-lora-keep-the-direction)
+
 > *Looking for the earlier default-sandbagging audit across 17 off-the-shelf open-weights models ("Do open-weights models sandbag bio questions by default?")? That full report and its figures remain preserved in [`docs/default_sandbagging_search.md`](docs/default_sandbagging_search.md) and [`results/FINAL_REPORT.md`](results/FINAL_REPORT.md).*
 
 ---
